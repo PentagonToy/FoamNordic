@@ -36,6 +36,12 @@ The `esi_` notebooks use the bundled OpenCFD cases. The `foundation_` notebooks 
 
 Activate the Python environment and load OpenFOAM before running a notebook. Install `gdown` for the learned-closure tutorials that retrieve the prepared dataset from Google Drive. For an installation built from source, run `foamnordic build` once for the active OpenFOAM ABI. Examples that generate a mesh use `blockMesh` through `case.initialize(...)`; generated meshes, time directories, processor directories, logs, models and run output are intentionally excluded from Git.
 
+The field exchange, Extra Trees and Equinox tutorials use the Hedgehogs 0.1 plotting API. If your notebook environment still has Hedgehogs 0.0.x, install the 0.1.0 source revision in that environment.
+
+```console
+python -m pip install "hedgehogs @ git+https://github.com/PentagonToy/Hedgehogs.git@654b424d4d34d3a0df4d9498eff6cc0d416c6eff"
+```
+
 ## Notebook catalogue
 
 | Domain | Notebook | Purpose |

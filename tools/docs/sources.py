@@ -59,7 +59,7 @@ def assemble(files, config):
          'A successful run reports success and exposes U and p through postprocessing. Field sizes and values depend on the case.'),
         ('esi_field_exchange_lid_driven_cavity', 'field-exchange', 'Field exchange: Slurm cavity',
          'Apply a small seeded velocity perturbation at the start of each time step, observe U and p, and inspect the completed case.',
-         'This example uses Slurm and `module load openfoam/2512` with bash. Replace the allocation account, partition and resource settings with those supported by the cluster before submitting. Run the notebook client where Slurm commands and the selected OpenFOAM module are available. The random perturbation illustrates a field transform; it does not define an equation-level closure.',
+         'This example uses Slurm and `module load openfoam/2512` with bash. Replace the allocation account, partition and resource settings with those supported by the cluster before submitting. Run the notebook client where Slurm commands and the selected OpenFOAM module are available. The plotting cells require Hedgehogs 0.1. See the [tutorial setup](../tutorials.md#run-a-tutorial) for installation. The random perturbation illustrates a field transform; it does not define an equation-level closure.',
          'Inspect the run result and observation records for U and p, then load the final fields. The structured visualisation assumes the tutorial cavity grid; saved shapes and mesh dimensions should be checked against the actual case.'),
         ('esi_smagorinsky_pitz_daily', 'smagorinsky-closure', 'Closure: Smagorinsky on Slurm',
          'Declare a native symbolic Smagorinsky operator and couple it through the nutFjord LES adapter in a Pitz Daily case.',
