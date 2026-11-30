@@ -32,7 +32,7 @@ Each guide states environment requirements and expected outcomes. Cluster accoun
 
 Notebook examples locate the FoamNordic checkout from `Path.cwd()`. Start Jupyter anywhere inside the repository; repository-based notebooks read their cases from `tutorials/openfoam_tutorials/` and write generated models and runs below `tutorials/foamnordic_tutorials/`.
 
-The `esi_` notebooks use the bundled OpenCFD cases. The `foundation_` notebooks use Foundation 14 and copy the source cases from `$FOAM_TUTORIALS` into `output/`. Load `openfoam-org/14` before starting their notebook kernel and use the `of14` branch.
+The `esi_` notebooks use the bundled OpenCFD cases. The `foundation_` notebooks use Foundation 14 and copy their cases from `$FOAM_TUTORIALS` into `output/`. Activate Foundation 14 before starting their notebook kernel. Use FoamNordic 1.0.13 or later with the [integration built for that runtime](../docs/installation.md#2-activate-openfoam-and-build).
 
 Activate the Python environment and load OpenFOAM before running a notebook. Install `gdown` for the learned-closure tutorials that retrieve the prepared dataset from Google Drive. For an installation built from source, run `foamnordic build` once for the active OpenFOAM ABI. Examples that generate a mesh use `blockMesh` through `case.initialize(...)`; generated meshes, time directories, processor directories, logs, models and run output are intentionally excluded from Git.
 

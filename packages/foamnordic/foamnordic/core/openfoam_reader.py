@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import re
 import subprocess
 import tempfile
+from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from bindnordic.openfoam import OpenFOAMDecodeError
 from bindnordic.openfoam import read_field as read_openfoam_field
 
-from .paths import PathInput, path_from
 from ..execution.shell import quote_command, toolchain_shell
+from .paths import PathInput, path_from
 
 if TYPE_CHECKING:
     from ..openfoam import _Toolchain

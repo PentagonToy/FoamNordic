@@ -62,7 +62,7 @@ def render_notebook(source, title, introduction, config, files, outputs=True):
                     revision = hashlib.sha256(payload).hexdigest()[:12]
                     name = f'assets/tutorials/{source.stem}-{image_count}-{revision}.png'
                     files.append(File.generated(config, name, content=payload))
-                    result += f'![Saved notebook output](/' + name + '){ .notebook-output }\n\n'
+                    result += '![Saved notebook output](/' + name + '){ .notebook-output }\n\n'
                 elif 'text/html' in data and '<table' in text(data['text/html']):
                     rows = Table(text(data['text/html'])).rows
                     if rows:

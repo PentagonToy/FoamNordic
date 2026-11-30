@@ -17,35 +17,15 @@ Run an OpenFOAM case, inspect its fields, or couple a model to the solver from P
 | OpenCFD v2606 | Apple Silicon |
 | Foundation 14 | Linux, Apple Silicon (build and loading) |
 
-Experimental Foundation 14 support is available from FoamNordic 1.0.13.
+FoamNordic 1.0.13 introduced experimental Foundation 14 support. The [Foundation notebooks](tutorials/README.md#notebook-catalogue) cover airFoil2D and channel395 on Linux.
 
 ## Install
 
-Use CPython 3.11 or 3.12 and choose an OpenFOAM installation from the options below.
-
-### Linux
-
-On a cluster with OpenCFD v2512, run these commands in your Python environment. Use your cluster's module name if it differs.
-
-```bash
-pip install foamnordic
-module load openfoam/2512
-foamnordic build
-foamnordic doctor
-```
-
-### macOS (Apple Silicon)
-
-| Distribution | OpenFOAM for macOS | Launcher |
-| --- | --- | --- |
-| OpenCFD (ESI) | [OpenFOAM.app](https://github.com/gerlero/openfoam-app) | `openfoam` |
-| Foundation | [OpenFOAM-MacOS](https://github.com/PentagonToy/OpenFOAM-MacOS) | `openfoam-14` |
-
-Start the OpenFOAM shell with the launcher above and activate your Python environment. Install FoamNordic 1.0.13 or later, then run `foamnordic build` and `foamnordic doctor` with the selected OpenFOAM environment active.
+Install FoamNordic in a CPython 3.11 or 3.12 environment with `pip install foamnordic`. Activate your OpenFOAM installation, then run `foamnordic build` and `foamnordic doctor`. Follow the [installation guide](docs/installation.md#2-activate-openfoam-and-build) for the Linux modules and macOS launchers.
 
 ## Quick start
 
-From the FoamNordic checkout, run the supplied lid-driven cavity and inspect its final velocity and pressure. This example uses the v2512 module above.
+From the FoamNordic checkout, run the supplied lid-driven cavity with OpenCFD v2512 and inspect its final velocity and pressure.
 
 ```python
 import foamnordic as fno

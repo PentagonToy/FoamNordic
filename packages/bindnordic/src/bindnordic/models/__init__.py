@@ -13,8 +13,6 @@ from .artifact import (
 )
 from .compiled import generate_source, supports
 from .payloads import write_equinox, write_joblib, write_onnx
-from .schema import MODEL_FORMATS, ModelFormatSpec, model_format
-from .table import write_table
 from .runtime import (
     EmbeddedPayload,
     compiled_evaluator,
@@ -23,6 +21,8 @@ from .runtime import (
     joblib_evaluator,
     packed_result,
 )
+from .schema import MODEL_FORMATS, ModelFormatSpec, model_format
+from .table import write_table
 
 __all__ = [
     "AffineScaler",

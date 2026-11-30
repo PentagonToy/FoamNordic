@@ -10,6 +10,15 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::foamNordic::progressRateFjord
+
+Description
+    Evaluates a progress-variable reaction-rate closure from the progress
+    variable, its variance and temperature.
+*/
 #ifndef Foam_foamNordic_progressRateFjord_H
 #define Foam_foamNordic_progressRateFjord_H
 

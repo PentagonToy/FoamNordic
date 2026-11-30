@@ -1,6 +1,6 @@
 # Native runtime
 
-One ModelHost per assigned node executes resident field programmes outside OpenFOAM. Each programme retains its artefact, endpoint, kernel and backend state; all share node-local execution capacity. Python prepares plans and artefacts but is not called during exchanges.
+ModelHost executes resident field programmes outside OpenFOAM, with one process per assigned node. Each programme retains its artefact, endpoint, kernel and backend state. Native backends evaluate inside ModelHost. Joblib and Equinox use Python evaluators inside the same process.
 
 ## Request path
 
@@ -19,9 +19,9 @@ A request is identified by exchange index, solver time index, topology generatio
 
 Each context owns a reusable Smedja workspace. Immutable field layouts are compiled once; field addresses, shapes, and active cells are rebound for every request. Active estimates and retained capacity share one context budget. Oversized idle cache is released rather than blocking new work.
 
-Backends declare whether evaluation is concurrent. Non-concurrent backends use a narrow lock around evaluation only; packing and output handling remain request-local.
+Backends declare whether they can evaluate concurrent requests. ModelHost admits one request at a time for a serial backend. The shared CPU reservation covers the backend call. The request keeps its memory reservation through output scaling and unpacking.
 
-Compute-thread ownership and safe concurrent evaluation are separate capabilities. Threadless table lookups can use several CPUs by serving independent rank requests. Resource planning must account for both.
+Threadless table lookups can use several CPUs by serving independent rank requests. Backends that manage their own compute threads reserve the node-local inference budget during evaluation.
 
 | Capability | Declared meaning |
 | --- | --- |
@@ -39,7 +39,7 @@ The residency planner classifies boundaries as direct, staged or unsupported. Mo
 
 An optional observer reports sizes, timings, retries, fallbacks and device-memory use. It does not redistribute mesh or model work.
 
-A compute-thread-owning backend reserves the full node-local budget during evaluation. Threadless kernels use one capacity unit per request and may run concurrently. Each programme keeps its listener; consolidation adds no broker. Programme failure terminates ModelHost and the supervisor tears down the workload.
+Threadless kernels use one capacity unit per request. Each programme keeps its own listener and shares the node-local capacity with other programmes. Programme failure terminates ModelHost and the supervisor tears down the workload.
 
 ## Outputs
 

@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pytest
 from bindnordic.openfoam import read_field
 
 
@@ -41,6 +42,30 @@ def test_uniform_scalar_expands_when_cell_count_is_explicit():
             + b"internalField uniform 2.5; boundaryField {}\n"
         )
         np.testing.assert_allclose(read_field(path, cell_count=3).values, [2.5] * 3)
+
+
+@pytest.mark.parametrize("format_name", ["ascii", "binary"])
+def test_commented_field_entries_are_ignored(tmp_path, format_name):
+    path = tmp_path / "p"
+    stored_values = (
+        b"1.0 2.0" if format_name == "ascii" else struct.pack("<2d", 1.0, 2.0)
+    )
+    path.write_bytes(
+        b"// FoamFile { class volVectorField; object U; }\n"
+        + header(format_name, "volScalarField", "p", "LSB;label=32;scalar=64")
+        + b"/* internalField nonuniform List<scalar> 4 (0 0 0 0); */\n"
+        + b"// internalField uniform 7;\n"
+        + b"internalField nonuniform List<scalar> 2 ("
+        + stored_values
+        + b");\nboundaryField { inlet { type zeroGradient; } }\n"
+    )
+
+    field = read_field(path)
+
+    assert field.name == "p"
+    assert not field.uniform
+    assert field.boundaries == ("inlet",)
+    np.testing.assert_array_equal(field.values, [1.0, 2.0])
 
 
 def test_binary_float64_vector():

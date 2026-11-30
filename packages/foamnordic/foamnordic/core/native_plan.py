@@ -18,15 +18,25 @@ def available() -> bool:
 
 
 def local_cpu_budget() -> int:
-    """Return CPUs granted to this process, respecting Linux affinity."""
+    """Return the CPU allowance visible to this process."""
 
+    limits = [os.cpu_count() or 1]
     affinity = getattr(os, "sched_getaffinity", None)
     if affinity is not None:
         try:
-            return max(1, len(affinity(0)))
+            allowed = len(affinity(0))
+            if allowed:
+                limits.append(allowed)
         except OSError:
             pass
-    return max(1, os.cpu_count() or 1)
+    for name in ("SLURM_CPUS_PER_TASK", "SLURM_CPUS_ON_NODE"):
+        try:
+            limit = int(os.environ.get(name, ""))
+        except ValueError:
+            continue
+        if limit > 0:
+            limits.append(limit)
+    return min(limits)
 
 
 def compile_runtime_plan(longship: Any) -> dict[str, object]:
@@ -75,10 +85,17 @@ def compile_runtime_plan(longship: Any) -> dict[str, object]:
     )
     program_count = len(resident_programs)
     declared_host_cpus = longship.placement.model_cpus_per_node
-    if scheduler is not None and scheduler.has_model_resources and program_count:
+    if not program_count:
+        request.host_cpus_per_node = 1
+    elif scheduler is not None and scheduler.has_model_resources:
         request.host_cpus_per_node = scheduler.model_resources.cpus_per_task
     elif scheduler is None:
-        request.host_cpus_per_node = declared_host_cpus or local_cpu_budget()
+        budget = local_cpu_budget()
+        request.host_cpus_per_node = (
+            min(declared_host_cpus, budget)
+            if declared_host_cpus is not None
+            else max(1, budget - solver_tasks * solver_cpus_per_task)
+        )
     else:
         request.host_cpus_per_node = declared_host_cpus or max(1, program_count)
     request.use_model_host = bool(resident_programs)

@@ -212,8 +212,9 @@ FieldProgramSession::FieldProgramSession(
     const auto address = dictionaryValue<string>(dict, "address");
     const auto sharedMemory = dictionaryValue<bool>(dict, "sharedMemory", true);
     const auto ucx = dictionaryValue<bool>(dict, "ucx", false);
-    const auto sessionId
-        = static_cast<std::uint64_t>(dictionaryValue<label>(dict, "sessionId", 1));
+    const auto sessionId = static_cast<std::uint64_t>(
+        dictionaryValue<label>(dict, "sessionId", 1)
+    );
     const auto configuredProfileEvery
         = dictionaryValue<label>(dict, "profileEvery", 0);
     if (configuredProfileEvery < 0)

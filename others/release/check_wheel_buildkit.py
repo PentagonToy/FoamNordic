@@ -1,13 +1,27 @@
-"""Compile the installed wheel's build kit without a source checkout or OpenFOAM."""
-from pathlib import Path
+"""Check the installed licence and compile the wheel's build kit."""
 import subprocess
 import tempfile
+from importlib.metadata import distribution
+from pathlib import Path
+
+import bindnordic
 
 import foamnordic
-import bindnordic
 
 
 def main():
+    installed = distribution("foamnordic")
+    if "LICENSE" not in installed.metadata.get_all("License-File", []):
+        raise RuntimeError("Installed wheel has no License-File metadata for LICENSE")
+    license_files = [
+        path for path in installed.files or ()
+        if path.parent.parent.name.endswith(".dist-info")
+        and path.parts[-2:] == ("licenses", "LICENSE")
+    ]
+    expected_license = Path(__file__).resolve().parents[2] / "LICENSE"
+    if len(license_files) != 1 or license_files[0].locate().read_bytes() != expected_license.read_bytes():
+        raise RuntimeError("Installed wheel does not contain the repository GPL licence")
+
     kit = Path(foamnordic.__file__).resolve().parent / "buildkit"
     if not (kit / "CMakeLists.txt").is_file():
         raise RuntimeError(f"Installed wheel has no build kit: {kit}")

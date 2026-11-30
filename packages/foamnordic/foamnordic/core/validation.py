@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+
 def require_nonempty(value: str, label: str) -> str:
     value = value.strip()
     if not value:

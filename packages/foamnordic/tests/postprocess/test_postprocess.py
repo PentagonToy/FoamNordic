@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from foamnordic.execution.run import Result, RunStatus
-from foamnordic.postprocess import Case, compare
+from foamnordic.postprocess import Case, _field, compare
 from foamnordic.postprocess._field import read_field_file
 
 import foamnordic as fno
@@ -98,7 +98,7 @@ def test_statistics_reduce_vector_cells_and_verbose_uses_presenter(mocker) -> No
             tempfile.TemporaryDirectory() as directory,
         ):
             root = Path(directory)
-            (root / "1").mkdir()
+            _scalar(root, "1", "U", [0.0])
             statistics = Case(root).statistics("U", verbose=True)
             assert statistics["min"] == 0.0
             assert statistics["max"] == 5.0
@@ -106,6 +106,27 @@ def test_statistics_reduce_vector_cells_and_verbose_uses_presenter(mocker) -> No
     finally:
         mocker.stop(display)
         mocker.stop(_mock_patch_1)
+
+
+def test_statistics_discovers_each_time_directory_once(tmp_path, monkeypatch):
+    visited = []
+    numeric_times = _field.numeric_times
+
+    def tracked_times(directory):
+        visited.append(directory)
+        return numeric_times(directory)
+
+    monkeypatch.setattr(_field, "numeric_times", tracked_times)
+    for index in range(2):
+        processor = tmp_path / f"processor{index}"
+        _scalar(processor, "0.1", "p", [index])
+        _scalar(processor, "0.1", "temperature", [10 + index])
+
+    metrics = Case(tmp_path).statistics(("p", "temperature"))
+
+    assert metrics["p"]["mean"] == 0.5
+    assert metrics["temperature"]["mean"] == 10.5
+    assert visited == [tmp_path, tmp_path / "processor0", tmp_path / "processor1"]
 
 
 def test_strict_case_comparison_returns_physical_metrics() -> None:
@@ -211,4 +232,30 @@ def test_strict_comparison_inherits_mesh_objects_and_ignores_future_updates(tmp_
             mesh = case / time / "polyMesh"
             mesh.mkdir(parents=True)
             (mesh / "points").write_text(token)
+    assert compare(*cases, fields="p", physical_time=1)["p"]["mae"] == 0
+
+
+def test_strict_comparison_checks_layout_of_the_actual_field(tmp_path):
+    reference = tmp_path / "reference"
+    candidate = tmp_path / "candidate"
+    for case in (reference, candidate):
+        processor = case / "processor0"
+        _mesh(processor, cells=2)
+        (processor / "constant/polyMesh/cellProcAddressing").write_text("same")
+        _scalar(processor, "1", "p", [1, 2])
+    _scalar(reference, "1", "p", [2, 1])
+
+    with pytest.raises(ValueError, match="reconstructed and decomposed fields"):
+        compare(reference, candidate, fields="p")
+
+
+def test_strict_comparison_uses_each_cases_selected_time(tmp_path):
+    cases = [tmp_path / "reference", tmp_path / "candidate"]
+    for case, time in zip(cases, ("1", "1.0000000000001"), strict=True):
+        _mesh(case)
+        _scalar(case, time, "p", [1, 2, 3])
+        mesh = case / time / "polyMesh"
+        mesh.mkdir()
+        (mesh / "points").write_text("updated points")
+
     assert compare(*cases, fields="p", physical_time=1)["p"]["mae"] == 0

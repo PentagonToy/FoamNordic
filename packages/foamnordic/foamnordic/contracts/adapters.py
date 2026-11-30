@@ -10,7 +10,6 @@ from typing import Mapping
 
 from ..core.layout import FieldLayout, field_layout
 
-
 _SCHEMA = "foamnordic.openfoam-adapters"
 
 

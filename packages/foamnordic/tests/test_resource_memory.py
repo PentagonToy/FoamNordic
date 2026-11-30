@@ -1,7 +1,6 @@
 """Slurm memory units used by resource estimates and batch requests."""
 
 import pytest
-
 from foamnordic.execution.resources import memory_bytes, slurm_memory
 
 

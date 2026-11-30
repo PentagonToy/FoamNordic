@@ -29,13 +29,13 @@ foamnordic build [--source PATH] [--build-dir PATH] [--prefix PATH]
 | `--source PATH` | Installed source discovery | FoamNordic source tree containing the native CMake project |
 | `--build-dir PATH` | ABI-specific user cache | CMake build directory |
 | `--prefix PATH` | ABI-specific user runtime | Native installation prefix |
-| `--jobs N` | Available CPU count | Positive parallel build-job count |
+| `--jobs N` | Visible CPUs, capped at 8 outside a Slurm task CPU allocation | Positive parallel build-job count |
 | `--without-onnx` | false | Skip the native ONNX ModelHost and its ONNX Runtime requirement |
 | `--dry-run` | false | Print build commands without executing them |
 
 The active OpenFOAM environment must provide `wmake`. Each ABI receives an independent runtime generation, so multiple OpenFOAM installations can coexist.
 
-Unless `--without-onnx` is set, the build uses ONNX Runtime 1.28.0. Downloads try GitHub first and fall back to Microsoft's official NuGet package after network or HTTP errors. Both sources use pinned SHA-256 checks; a checksum mismatch stops the build. See [installation](../installation.md#2-activate-openfoam-and-build) for platform requirements and offline SDK configuration.
+Unless `--without-onnx` is set, the build uses ONNX Runtime 1.28.0. Downloads try GitHub first and fall back to Microsoft's NuGet package after network or HTTP errors. A checksum mismatch stops the build. The fallback supports Linux x86_64, Linux aarch64 and macOS arm64, where it requires macOS 14 or later. For an offline build, set `FOAMNORDIC_ONNX_RUNTIME_ROOT` to an unpacked SDK.
 
 ## Diagnostics and paths
 

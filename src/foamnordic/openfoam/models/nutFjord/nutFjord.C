@@ -95,7 +95,8 @@ nutFjord<BasicTurbulenceModel>::nutFjord(
         phi,
         transport
 #ifndef FOAMNORDIC_FOUNDATION
-        , propertiesName
+        ,
+        propertiesName
 #endif
     ),
     closure_(nullptr),
@@ -109,7 +110,8 @@ nutFjord<BasicTurbulenceModel>::nutFjord(
 #endif
     if (modelCoefficients.found("foamNordicAlgebra"))
     {
-        const dictionary& algebra = modelCoefficients.subDict("foamNordicAlgebra");
+        const dictionary& algebra
+            = modelCoefficients.subDict("foamNordicAlgebra");
         nativeAlgebra_ = true;
         const dictionary& outputs = algebra.subDict("outputs");
         if (outputs.size() != 1 || !outputs.found("nut"))

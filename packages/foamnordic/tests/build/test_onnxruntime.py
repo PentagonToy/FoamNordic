@@ -5,10 +5,10 @@ import io
 import sys
 import tarfile
 import tempfile
+import zipfile
 from pathlib import Path
 from unittest.mock import Mock, call
 from urllib.error import HTTPError, URLError
-import zipfile
 
 import pytest
 from foamnordic.build import onnxruntime

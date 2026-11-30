@@ -5,16 +5,15 @@ from __future__ import annotations
 
 import argparse
 import csv
-from datetime import datetime, timezone
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
-import numpy as np
-import foamnordic as fno
-
 import benchmarkNacaInteractive as benchmark
+import numpy as np
 
+import foamnordic as fno
 
 FIELDS = ("U", "p", "nut")
 

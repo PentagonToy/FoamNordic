@@ -10,6 +10,15 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::foamNordic::FieldProgramSession
+
+Description
+    Owns the connection and port for a resident field programme. Each
+    invocation carries the current solver time and mesh topology generation.
+*/
 #ifndef Foam_foamNordic_fieldProgramSession_H
 #define Foam_foamNordic_fieldProgramSession_H
 
@@ -54,6 +63,7 @@ void writeNativeAlgebraTelemetry(
     std::uint64_t evaluateAndCommitNanoseconds
 );
 
+//- Tracks changes to the mesh topology generation carried by each request
 class MeshTopologySequence final
 {
     string facesInstance_;
@@ -82,6 +92,8 @@ public:
         const dictionary& dict,
         foamnordic::adapter::ExchangeContract contract
     );
+
+    //- Close the resident session and release its port
     ~FieldProgramSession();
 
     FieldProgramSession(const FieldProgramSession&) = delete;

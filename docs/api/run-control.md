@@ -284,7 +284,7 @@ fno.Slurm.model(
 | `gres_model` | Model resources | `None` | GPU model requested for each ModelHost node, such as `"gh200"` |
 | `gres_count` | Model resources | `None` | Positive GPU count per ModelHost node; declared together with `gres_model` |
 
-Declaring model memory requires `mem_per_cpu` on the OpenFOAM resources as well, because both steps share the allocation request. Omitting `model` retains the default one-CPU ModelHost resources without emitting an explicit model resource section.
+Declaring model memory requires `mem_per_cpu` on the OpenFOAM resources as well, because both steps share the allocation request. When `model` is omitted, a scheduled ModelHost uses the CPU count declared in `placement` or one CPU per resident programme by default.
 
 Omitted `account` and `partition` produce no corresponding `#SBATCH` directives. Cluster defaults apply; supply these values when the cluster requires them.
 
@@ -302,6 +302,8 @@ fno.Runtime.Attached(model_cpus_per_node=None, data_path="auto")
 | `data_path` | `str` | `"auto"` | `auto`, `shm`, `uds`, `ucx` or `tcp` |
 
 Attached placement starts one ModelHost per solver node. `auto` selects a compatible available transport; an unavailable explicit transport raises a launch error.
+
+For a local run, automatic placement subtracts the OpenFOAM MPI rank count from the CPUs visible to the process and assigns at least one CPU to ModelHost. An explicit `model_cpus_per_node` is capped at the visible CPU count. The calculation includes process affinity and any Slurm CPU limits.
 
 ## Observations
 

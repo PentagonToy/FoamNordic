@@ -1,19 +1,18 @@
 """Assemble repository sources, then render the shared site with Zensical."""
 import argparse
-from pathlib import Path
+import hashlib
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
-import hashlib
-import shutil
-import os
+from pathlib import Path
 from types import SimpleNamespace
 
+import sources
 import yaml
 from mkdocs.config import load_config
 from mkdocs.structure.files import get_files
-
-import sources
 
 ROOT = Path(__file__).resolve().parents[2]
 

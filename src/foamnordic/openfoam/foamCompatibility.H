@@ -28,7 +28,11 @@ namespace Foam::foamNordic
 {
 
 template<class Value>
-Value dictionaryValue(const dictionary& dict, const word& key)
+Value
+dictionaryValue(
+    const dictionary& dict,
+    const word& key
+)
 {
 #ifdef FOAMNORDIC_FOUNDATION
     return dict.lookup<Value>(key);
@@ -38,8 +42,8 @@ Value dictionaryValue(const dictionary& dict, const word& key)
 }
 
 template<class Value>
-Value dictionaryValue
-(
+Value
+dictionaryValue(
     const dictionary& dict,
     const word& key,
     const Value& fallback
@@ -53,7 +57,10 @@ Value dictionaryValue
 }
 
 template<class Value, class... Args>
-tmp<Value> makeTemporary(Args&&... args)
+tmp<Value>
+makeTemporary(
+    Args&&... args
+)
 {
 #ifdef FOAMNORDIC_FOUNDATION
     return tmp<Value>(new Value(std::forward<Args>(args)...));
@@ -63,7 +70,10 @@ tmp<Value> makeTemporary(Args&&... args)
 }
 
 template<class FieldType>
-void correctBoundaryConditions(FieldType& field)
+void
+correctBoundaryConditions(
+    FieldType& field
+)
 {
 #ifdef FOAMNORDIC_FOUNDATION
     // Foundation surface patches do not have an evaluation step.
@@ -74,7 +84,10 @@ void correctBoundaryConditions(FieldType& field)
     }
 }
 
-inline word currentTimeName(const Time& runTime)
+inline word
+currentTimeName(
+    const Time& runTime
+)
 {
 #ifdef FOAMNORDIC_FOUNDATION
     return runTime.name();

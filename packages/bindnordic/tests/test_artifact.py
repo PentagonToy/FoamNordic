@@ -1,20 +1,20 @@
+import sys
 import tempfile
 from pathlib import Path
-import sys
 
 import joblib
 import numpy as np
 import pytest
 from bindnordic.models.artifact import (
     AffineScaler,
+    _write_bundle,
     load,
     normalize_scaler,
     read_payload,
     register_scaler_adapter,
-    _write_bundle,
 )
-from bindnordic.models.schema import model_format
 from bindnordic.models.payloads import write_joblib
+from bindnordic.models.schema import model_format
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 
 

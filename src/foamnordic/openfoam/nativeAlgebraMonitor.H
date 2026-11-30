@@ -10,6 +10,14 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::foamNordic::NativeAlgebraMonitor
+
+Description
+    Records observations and timings for a solver-native field programme.
+*/
 #ifndef Foam_foamNordic_nativeAlgebraMonitor_H
 #define Foam_foamNordic_nativeAlgebraMonitor_H
 
@@ -40,6 +48,8 @@ class NativeAlgebraMonitor final
 
 public:
     explicit NativeAlgebraMonitor(const dictionary& dict);
+
+    //- Close the observation connection
     ~NativeAlgebraMonitor() noexcept;
 
     NativeAlgebraMonitor(const NativeAlgebraMonitor&) = delete;

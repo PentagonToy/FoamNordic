@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
-from http.client import IncompleteRead
 import logging
 import os
-from pathlib import Path
 import platform
 import re
 import shutil
 import tarfile
 import tempfile
+import zipfile
+from dataclasses import dataclass
+from http.client import IncompleteRead
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
-import zipfile
-
 
 VERSION = "1.28.0"
 API_VERSION = 28

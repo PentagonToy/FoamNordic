@@ -10,6 +10,15 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::LESModels::nutFjord
+
+Description
+    Updates the subgrid-scale eddy viscosity from a field programme or a
+    configured native expression.
+*/
 #ifndef Foam_LESModels_nutFjord_H
 #define Foam_LESModels_nutFjord_H
 

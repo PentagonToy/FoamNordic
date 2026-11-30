@@ -220,7 +220,7 @@ unsupported(
 )
 {
     throw std::runtime_error(
-        "FoamNordic field is missing or has an unsupported volume type: "
+        "FoamNordic field is missing or has an unsupported registered type: "
         + std::string(name.c_str())
     );
 }
@@ -252,100 +252,58 @@ componentSelection(
     };
 }
 
-} // namespace
+template<class Operation>
+decltype(auto)
+withFieldType(
+    const fvMesh& mesh,
+    const word& name,
+    const Operation& operation
+)
+{
+    if (contains<volScalarField>(mesh, name))
+    {
+        return operation.template operator()<volScalarField>();
+    }
+    if (contains<volVectorField>(mesh, name))
+    {
+        return operation.template operator()<volVectorField>();
+    }
+    if (contains<volSphericalTensorField>(mesh, name))
+    {
+        return operation.template operator()<volSphericalTensorField>();
+    }
+    if (contains<volSymmTensorField>(mesh, name))
+    {
+        return operation.template operator()<volSymmTensorField>();
+    }
+    if (contains<volTensorField>(mesh, name))
+    {
+        return operation.template operator()<volTensorField>();
+    }
+    if (contains<surfaceScalarField>(mesh, name))
+    {
+        return operation.template operator()<surfaceScalarField>();
+    }
+    if (contains<surfaceVectorField>(mesh, name))
+    {
+        return operation.template operator()<surfaceVectorField>();
+    }
+    if (contains<surfaceSphericalTensorField>(mesh, name))
+    {
+        return operation.template operator()<surfaceSphericalTensorField>();
+    }
+    if (contains<surfaceSymmTensorField>(mesh, name))
+    {
+        return operation.template operator()<surfaceSymmTensorField>();
+    }
+    if (contains<surfaceTensorField>(mesh, name))
+    {
+        return operation.template operator()<surfaceTensorField>();
+    }
+    unsupported(name);
+}
 
-#define FOAMNORDIC_DISPATCH_FIELD(ACTION)                                      \
-    if (contains<volScalarField>(mesh, name))                                  \
-    {                                                                          \
-        return ACTION<volScalarField>(                                         \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<volVectorField>(mesh, name))                                  \
-    {                                                                          \
-        return ACTION<volVectorField>(                                         \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<volSphericalTensorField>(mesh, name))                         \
-    {                                                                          \
-        return ACTION<volSphericalTensorField>(                                \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<volSymmTensorField>(mesh, name))                              \
-    {                                                                          \
-        return ACTION<volSymmTensorField>(                                     \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<volTensorField>(mesh, name))                                  \
-    {                                                                          \
-        return ACTION<volTensorField>(                                         \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceScalarField>(mesh, name))                              \
-    {                                                                          \
-        return ACTION<surfaceScalarField>(                                     \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceVectorField>(mesh, name))                              \
-    {                                                                          \
-        return ACTION<surfaceVectorField>(                                     \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceSphericalTensorField>(mesh, name))                     \
-    {                                                                          \
-        return ACTION<surfaceSphericalTensorField>(                            \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceSymmTensorField>(mesh, name))                          \
-    {                                                                          \
-        return ACTION<surfaceSymmTensorField>(                                 \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceTensorField>(mesh, name))                              \
-    {                                                                          \
-        return ACTION<surfaceTensorField>(                                     \
-            mesh,                                                              \
-            name,                                                              \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    unsupported(name)
+} // namespace
 
 foamnordic::fjord::TensorView
 inputFieldView(
@@ -365,7 +323,9 @@ inputFieldView(
             );
         }
         const direction component = name == "x" ? 0 : (name == "y" ? 1 : 2);
-        *scratch = mesh.C().primitiveField().component(component);
+        const auto& coordinates = mesh.C().primitiveField();
+        scratch->setSize(coordinates.size());
+        Foam::component(*scratch, coordinates, component);
         return makeInputView(name, *scratch, exchangeIndex, physicalTime);
     }
     if (const auto selected = componentSelection(name))
@@ -380,12 +340,20 @@ inputFieldView(
         {
             unsupported(name);
         }
-        *scratch = mesh.lookupObject<volVectorField>(selected->field)
-                       .primitiveField()
-                       .component(selected->component);
+        const auto& values = mesh.lookupObject<volVectorField>(selected->field)
+                                 .primitiveField();
+        scratch->setSize(values.size());
+        Foam::component(*scratch, values, selected->component);
         return makeInputView(name, *scratch, exchangeIndex, physicalTime);
     }
-    FOAMNORDIC_DISPATCH_FIELD(input);
+    return withFieldType(
+        mesh,
+        name,
+        [&]<class FieldType>()
+        {
+            return input<FieldType>(mesh, name, exchangeIndex, physicalTime);
+        }
+    );
 }
 
 foamnordic::fjord::MutableTensorView
@@ -409,118 +377,21 @@ outputFieldView(
         {
             unsupported(name);
         }
-        *scratch = mesh.lookupObject<volVectorField>(selected->field)
-                       .primitiveField()
-                       .component(selected->component);
+        // The validated response overwrites every component in this buffer.
+        scratch->setSize(
+            mesh.lookupObject<volVectorField>(selected->field).size()
+        );
         return makeOutputView(name, *scratch, exchangeIndex, physicalTime);
     }
-    FOAMNORDIC_DISPATCH_FIELD(output);
+    return withFieldType(
+        mesh,
+        name,
+        [&]<class FieldType>()
+        {
+            return output<FieldType>(mesh, name, exchangeIndex, physicalTime);
+        }
+    );
 }
-
-#undef FOAMNORDIC_DISPATCH_FIELD
-
-#define FOAMNORDIC_DISPATCH_PATCH(ACTION)                                      \
-    if (contains<volScalarField>(mesh, name))                                  \
-    {                                                                          \
-        return ACTION<volScalarField>(                                         \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<volVectorField>(mesh, name))                                  \
-    {                                                                          \
-        return ACTION<volVectorField>(                                         \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<volSphericalTensorField>(mesh, name))                         \
-    {                                                                          \
-        return ACTION<volSphericalTensorField>(                                \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<volSymmTensorField>(mesh, name))                              \
-    {                                                                          \
-        return ACTION<volSymmTensorField>(                                     \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<volTensorField>(mesh, name))                                  \
-    {                                                                          \
-        return ACTION<volTensorField>(                                         \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceScalarField>(mesh, name))                              \
-    {                                                                          \
-        return ACTION<surfaceScalarField>(                                     \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceVectorField>(mesh, name))                              \
-    {                                                                          \
-        return ACTION<surfaceVectorField>(                                     \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceSphericalTensorField>(mesh, name))                     \
-    {                                                                          \
-        return ACTION<surfaceSphericalTensorField>(                            \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceSymmTensorField>(mesh, name))                          \
-    {                                                                          \
-        return ACTION<surfaceSymmTensorField>(                                 \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    if (contains<surfaceTensorField>(mesh, name))                              \
-    {                                                                          \
-        return ACTION<surfaceTensorField>(                                     \
-            mesh,                                                              \
-            name,                                                              \
-            patch,                                                             \
-            exchangeIndex,                                                     \
-            physicalTime                                                       \
-        );                                                                     \
-    }                                                                          \
-    unsupported(name)
 
 foamnordic::fjord::TensorView
 inputPatchView(
@@ -531,7 +402,20 @@ inputPatchView(
     double physicalTime
 )
 {
-    FOAMNORDIC_DISPATCH_PATCH(patchInput);
+    return withFieldType(
+        mesh,
+        name,
+        [&]<class FieldType>()
+        {
+            return patchInput<FieldType>(
+                mesh,
+                name,
+                patch,
+                exchangeIndex,
+                physicalTime
+            );
+        }
+    );
 }
 
 foamnordic::fjord::MutableTensorView
@@ -543,10 +427,21 @@ outputPatchView(
     double physicalTime
 )
 {
-    FOAMNORDIC_DISPATCH_PATCH(patchOutput);
+    return withFieldType(
+        mesh,
+        name,
+        [&]<class FieldType>()
+        {
+            return patchOutput<FieldType>(
+                mesh,
+                name,
+                patch,
+                exchangeIndex,
+                physicalTime
+            );
+        }
+    );
 }
-
-#undef FOAMNORDIC_DISPATCH_PATCH
 
 void
 correctFieldBoundary(
@@ -559,24 +454,14 @@ correctFieldBoundary(
         correct<volVectorField>(mesh, selected->field);
         return;
     }
-#define FOAMNORDIC_CORRECT_FIELD(FIELD_TYPE)                                   \
-    if (contains<FIELD_TYPE>(mesh, name))                                      \
-    {                                                                          \
-        correct<FIELD_TYPE>(mesh, name);                                       \
-        return;                                                                \
-    }
-    FOAMNORDIC_CORRECT_FIELD(volScalarField)
-    FOAMNORDIC_CORRECT_FIELD(volVectorField)
-    FOAMNORDIC_CORRECT_FIELD(volSphericalTensorField)
-    FOAMNORDIC_CORRECT_FIELD(volSymmTensorField)
-    FOAMNORDIC_CORRECT_FIELD(volTensorField)
-    FOAMNORDIC_CORRECT_FIELD(surfaceScalarField)
-    FOAMNORDIC_CORRECT_FIELD(surfaceVectorField)
-    FOAMNORDIC_CORRECT_FIELD(surfaceSphericalTensorField)
-    FOAMNORDIC_CORRECT_FIELD(surfaceSymmTensorField)
-    FOAMNORDIC_CORRECT_FIELD(surfaceTensorField)
-#undef FOAMNORDIC_CORRECT_FIELD
-    unsupported(name);
+    withFieldType(
+        mesh,
+        name,
+        [&]<class FieldType>()
+        {
+            correct<FieldType>(mesh, name);
+        }
+    );
 }
 
 void

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import struct
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-import struct
 
 import numpy as np
-
 
 _HEADER = struct.Struct("<8sBBHQ")
 _AXIS = struct.Struct("<BBHQ")

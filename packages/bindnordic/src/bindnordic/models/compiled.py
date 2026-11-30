@@ -6,7 +6,6 @@ import math
 from pathlib import Path
 from typing import Sequence
 
-
 _SUPPORTED = {
     "ElasticNet",
     "ExtraTreesRegressor",

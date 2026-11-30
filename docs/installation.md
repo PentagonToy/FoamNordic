@@ -64,9 +64,7 @@ The plain package supports ordinary OpenFOAM runs, mathematical functions and ex
 
 ## 2. Activate OpenFOAM and build
 
-Wheels include the Python API and native control runtime. The integration build supplies the libraries and runtime executables for the active OpenFOAM compiler/ABI combination. It downloads ONNX Runtime 1.28.0 from GitHub and tries Microsoft's official NuGet package after a network or HTTP failure. Both archives use pinned SHA-256 checks; a checksum mismatch stops the build.
-
-The NuGet fallback supports Linux x86_64, Linux ARM64 and macOS ARM64; its macOS library requires macOS 14 or later. Network access is required unless a compatible SDK is already available locally.
+Wheels include the Python API and native control runtime. Building in the active OpenFOAM environment supplies its integration libraries and executables. If the machine is offline or you need to supply a local ONNX SDK, see [native build options](api/command-line.md#native-build).
 
 <!-- tabs -->
 ### Linux / HPC
@@ -80,11 +78,11 @@ foamnordic build
 foamnordic doctor
 ```
 
-For a standalone OpenFOAM installation, source its `etc/bashrc` instead of loading a module. Follow the installation's compiler and MPI setup instructions.
+For Foundation 14 on Roihu, use `module spider openfoam-org/14` to check compiler and MPI prerequisites. Load them before `module load openfoam-org/14`, then run the same build and doctor commands. For a standalone installation, source its `etc/bashrc`.
 
 ### Apple Silicon
 
-Enter the OpenFOAM.app environment, then build and check FoamNordic:
+Enter the shell for your OpenFOAM installation, then build and check FoamNordic. [OpenFOAM.app](https://github.com/gerlero/openfoam-app) uses `openfoam` for OpenCFD. [OpenFOAM-MacOS](https://github.com/PentagonToy/OpenFOAM-MacOS) uses `openfoam-14` for Foundation 14.
 
 ```console
 openfoam
@@ -153,14 +151,14 @@ For Linux CUDA 12, replace `ml` with `ml-cuda12`.
 | `foamnordic: command not found` | Activate the environment used for installation. Inside the OpenFOAM shell, activate the same Python environment. |
 | `wmake is unavailable` | Activate OpenFOAM with its compiler environment before building. |
 | Runtime profile or adapter missing | Run `foamnordic build` in the OpenFOAM environment selected for the case, then run `doctor` there. |
-| ONNX Runtime download fails | GitHub network or HTTP failures trigger the official NuGet fallback. If both downloads fail, the error includes both URLs. Supply an unpacked ONNX Runtime 1.28.0 SDK through `FOAMNORDIC_ONNX_RUNTIME_ROOT`, or use `build --without-onnx` for workloads without native ONNX. |
+| ONNX Runtime download fails | Use a local SDK or build without native ONNX. See [native build options](api/command-line.md#native-build). |
 | Import works in the terminal but fails in a notebook | Select the matching Python kernel and restart it after changing the environment. |
 
 For an unresolved failure, retain the build error and `doctor` output, including the Python path and OpenFOAM version. See the [command-line reference](api/command-line.md) for diagnostic commands.
 
 ## Install from main
 
-The PyPI release is sufficient for normal use. To install the current `main` branch instead, repository access is required while FoamNordic remains private.
+Install from `main` to use changes ahead of the PyPI release.
 
 <!-- tabs -->
 ### pip

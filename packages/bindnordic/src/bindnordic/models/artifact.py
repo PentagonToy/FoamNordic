@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
 import os
-from pathlib import Path
 import shutil
 import struct
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Sequence
 
-from .schema import MODEL_FORMAT_CODES, MODEL_FORMATS, model_format as get_model_format
-
+from .schema import MODEL_FORMAT_CODES, MODEL_FORMATS
+from .schema import model_format as get_model_format
 
 _MANIFEST_MAGIC = b"FNOMMETA"
 _BUNDLE_MAGIC = b"FNOMBIN\0"
@@ -148,7 +148,9 @@ class ModelArtifact:
         return load(self.path)
 
     def as_dict(self) -> dict[str, object]:
-        ports = lambda values: [(v.name, v.components, v.dtype) for v in values]
+        def ports(values):
+            return [(port.name, port.components, port.dtype) for port in values]
+
         return {
             "format": self.format,
             "artifact_path": self.artifact_path,

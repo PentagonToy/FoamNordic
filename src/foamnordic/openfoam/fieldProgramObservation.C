@@ -128,7 +128,10 @@ FieldProgramObservation::FieldProgramObservation(
             = std::make_unique<foamnordic::adapter::ObservationPublisher>(
                 foamnordic::fjord::connect(
                     foamnordic::fjord::FjordAddress::parse(
-                        resolveRankAddress(dictionaryValue<string>(dict, "address")).c_str()
+                        resolveRankAddress(
+                            dictionaryValue<string>(dict, "address")
+                        )
+                            .c_str()
                     )
                 ),
                 retention(dict)

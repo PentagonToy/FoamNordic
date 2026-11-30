@@ -56,7 +56,10 @@ def test_compile_native_transport_lowers_post_solve_dependency() -> None:
     assert "sqrt(k)" in plan.outputs["nut"].canonical
 
 
-def test_native_transport_rejects_mixed_pre_and_post_solve_state() -> None:
+@pytest.mark.parametrize("explicit_field_alias", [False, True])
+def test_native_transport_rejects_mixed_pre_and_post_solve_state(
+    explicit_field_alias: bool,
+) -> None:
     def mixed(k, nu):
         k_new = fno.Field.transport(
             k,
@@ -64,25 +67,8 @@ def test_native_transport_rejects_mixed_pre_and_post_solve_state() -> None:
             source=0.0 * k,
             implicit_sink=0.0 * k,
         )
-
-
-def test_native_transport_rejects_equivalent_pre_solve_field_alias() -> None:
-    def mixed(k, nu):
-        k_new = fno.Field.transport(
-            k,
-            diffusivity=nu,
-            source=0.0 * k,
-            implicit_sink=0.0 * k,
-        )
-        return {"k": k_new, "nut": k_new - fno.Field("k")}
-
-    with pytest.raises(ValueError, match="cannot mix pre-solve and post-solve"):
-        compile_native_transport(
-            mixed,
-            {"k": fno.Field("k"), "nu": fno.Field("nu")},
-            {"k": fno.Field("k"), "nut": fno.Field("nut")},
-        )
-        return {"k": k_new, "nut": k_new - k}
+        k_old = fno.Field("k") if explicit_field_alias else k
+        return {"k": k_new, "nut": k_new - k_old}
 
     with pytest.raises(ValueError, match="cannot mix pre-solve and post-solve"):
         compile_native_transport(

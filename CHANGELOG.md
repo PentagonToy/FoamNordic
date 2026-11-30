@@ -4,6 +4,15 @@ This changelog records user-visible changes in reverse chronological order. Inte
 
 ## Unreleased
 
+## [1.0.14] - 2026-11-30
+
+- Schedule native model evaluations within a shared CPU budget per node and return reserved capacity after each evaluation.
+- Read stored binary field metadata without scanning the field payload. Resolve time directories once per multi-field read.
+- Check the mesh and cell ordering used by each field in strict run comparisons.
+- Reuse scratch buffers and field-type lookup paths in the OpenFOAM adapter.
+- Update Foundation 14 installation and tutorial instructions and publish documentation with links to the checked-out source commits.
+- Include the full GPL licence and its metadata in each published wheel.
+
 ## [1.0.13] - 2026-11-28
 
 - Add experimental OpenFOAM Foundation 14 support with the existing Python API, including field exchange, observations and native LES closures. The airFoil2D and channel395 tutorials demonstrate serial and four-rank execution on Roihu.

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
-import re
 
 import numpy as np
 
@@ -25,12 +25,39 @@ class FoamField:
 
 
 _COMMENTS = re.compile(rb"/\*.*?\*/|//[^\n]*", re.DOTALL)
+_HEADER_TOKEN = re.compile(
+    _COMMENTS.pattern + rb'|"[^"]*"|(?P<header>\bFoamFile\s*\{)|[{}]',
+    re.DOTALL,
+)
 _COMPONENTS = {b"scalar": 1, b"vector": 3, b"symmTensor": 6, b"tensor": 9}
-_NONUNIFORM = re.compile(
-    rb"\b(?:internalField\s+)?nonuniform\s+"
-    rb"List<(scalar|vector|symmTensor|tensor)>\s+(\d+)\s*\("
+_LIST = rb"nonuniform\s+List<(?P<kind>scalar|vector|symmTensor|tensor)>\s+(?P<count>\d+)\s*\("
+_INTERNAL_LIST = re.compile(rb"\binternalField\s+" + _LIST)
+_BINARY_TOKEN = re.compile(
+    _COMMENTS.pattern + rb"|\b(?P<internal>internalField\s+)?" + _LIST,
+    re.DOTALL,
 )
 _BINARY_TERMINATOR = re.compile(rb"\s*\)\s*;")
+_ASCII_TERMINATOR = re.compile(rb"\)\s*;")
+
+
+def _field_header(payload: bytes) -> bytes:
+    tokens = _HEADER_TOKEN.finditer(payload)
+    for token in tokens:
+        if token["header"] is not None:
+            start = token.end()
+            break
+    else:
+        raise OpenFOAMDecodeError("field is missing its FoamFile dictionary")
+
+    depth = 1
+    for token in tokens:
+        if token[0] == b"{" or token["header"] is not None:
+            depth += 1
+        elif token[0] == b"}":
+            depth -= 1
+            if depth == 0:
+                return _COMMENTS.sub(b" ", payload[start : token.start()])
+    raise OpenFOAMDecodeError("unterminated FoamFile dictionary")
 
 
 def _block(payload: bytes, name: bytes) -> bytes | None:
@@ -129,69 +156,55 @@ def _binary_region(
     )
 
 
-def _binary_payload(
-    payload: bytes,
-    start: int,
-    count: int,
-    components: int,
-    arch: str | None,
-) -> np.ndarray:
-    data_start, data_end, dtype = _binary_region(
-        payload, start, count, components, arch
-    )
-    count_values = (data_end - data_start) // dtype.itemsize
+def _binary_structure(
+    payload: bytes, arch: str | None
+) -> tuple[bytes, np.ndarray | None]:
+    """Extract the internal list while skipping binary lists and comments."""
 
-    return np.frombuffer(payload, dtype=dtype, count=count_values, offset=data_start).astype(
-        dtype.newbyteorder("="), copy=True
-    )
-
-
-def _structural_payload(payload: bytes, binary: bool, arch: str | None) -> bytes:
-    """Remove binary field bytes before parsing OpenFOAM dictionaries."""
-
-    if not binary:
-        return _COMMENTS.sub(b" ", payload)
     sections = []
     offset = 0
-    while (match := _NONUNIFORM.search(payload, offset)) is not None:
-        kind, raw_count = match.groups()
-        data_start, data_end, _ = _binary_region(
-            payload,
-            match.end(),
-            int(raw_count),
-            _COMPONENTS[kind],
-            arch,
+    values = None
+    while (match := _BINARY_TOKEN.search(payload, offset)) is not None:
+        kind = match["kind"]
+        if kind is None:
+            sections.append(payload[offset : match.start()])
+            offset = match.end()
+            continue
+
+        count = int(match["count"])
+        components = _COMPONENTS[kind]
+        data_start, data_end, dtype = _binary_region(
+            payload, match.end(), count, components, arch
         )
         sections.append(payload[offset:data_start])
         offset = data_end
-    if not sections:
-        return _COMMENTS.sub(b" ", payload)
+        if match["internal"] is not None and values is None:
+            values = np.frombuffer(
+                payload, dtype=dtype, count=count * components, offset=data_start
+            ).astype(dtype.newbyteorder("="), copy=True)
+            if components != 1:
+                values = values.reshape(count, components)
 
     sections.append(payload[offset:])
-    return _COMMENTS.sub(b" ", b" ".join(sections))
+    return b" ".join(sections), values
 
 
-def _nonuniform_value(payload: bytes, binary: bool, arch: str | None) -> np.ndarray:
-    match = re.search(
-        rb"\binternalField\s+" + _NONUNIFORM.pattern,
-        payload,
-    )
+def _ascii_list(payload: bytes) -> np.ndarray:
+    match = _INTERNAL_LIST.search(payload)
     if match is None:
         raise OpenFOAMDecodeError("could not locate a supported internalField")
     kind, raw_count = match.groups()
     count = int(raw_count)
     components = _COMPONENTS[kind]
     start = match.end()
-    if binary:
-        values = _binary_payload(payload, start, count, components, arch)
-    else:
-        end = re.search(rb"\)\s*;", payload[start:], re.DOTALL)
-        if end is None:
-            raise OpenFOAMDecodeError("ASCII internalField is unterminated")
-        raw = payload[start : start + end.start()]
-        values = np.fromstring(raw.replace(b"(", b" ").replace(b")", b" "), sep=" ")
-        if values.size != count * components:
-            raise OpenFOAMDecodeError("ASCII internalField count does not match its declaration")
+    end = _ASCII_TERMINATOR.search(payload, start)
+    if end is None:
+        raise OpenFOAMDecodeError("ASCII internalField is unterminated")
+    raw = payload[start : end.start()]
+    values = np.fromstring(raw.replace(b"(", b" ").replace(b")", b" "), sep=" ")
+    if values.size != count * components:
+        raise OpenFOAMDecodeError("ASCII internalField count does not match its declaration")
+
     return values if components == 1 else values.reshape(count, components)
 
 
@@ -200,21 +213,23 @@ def read_field(path: str | Path, *, cell_count: int | None = None) -> FoamField:
 
     selected = Path(path).expanduser().resolve()
     raw = selected.read_bytes()
-    header_payload = _COMMENTS.sub(b" ", raw)
-    header = _block(header_payload, b"FoamFile")
-    if header is None:
-        raise OpenFOAMDecodeError("field is missing its FoamFile dictionary")
+    header = _field_header(raw)
     field_class = _entry(header, b"class")
     name = _entry(header, b"object") or selected.name
     if not field_class:
         raise OpenFOAMDecodeError("field is missing its OpenFOAM class")
     format_name = _entry(header, b"format") or "ascii"
-    arch = _entry(header, b"arch")
-    clean = _structural_payload(raw, format_name == "binary", arch)
-    values = _uniform_value(raw)
+    binary = format_name == "binary"
+    if binary:
+        clean, binary_values = _binary_structure(raw, _entry(header, b"arch"))
+    else:
+        clean = _COMMENTS.sub(b" ", raw)
+    values = _uniform_value(clean)
     uniform = values is not None
     if values is None:
-        values = _nonuniform_value(raw, format_name == "binary", arch)
+        values = binary_values if binary else _ascii_list(clean)
+        if values is None:
+            raise OpenFOAMDecodeError("could not locate a supported internalField")
     elif cell_count is not None:
         values = np.broadcast_to(values, (cell_count, values.size)).copy()
         if values.shape[1] == 1:

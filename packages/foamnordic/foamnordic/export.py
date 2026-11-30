@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import tempfile
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Mapping, Sequence
 
-from bindnordic.models.artifact import load as load_artifact
 from bindnordic.models.artifact import _write_bundle
+from bindnordic.models.artifact import load as load_artifact
 from bindnordic.models.payloads import write_equinox, write_joblib, write_onnx
 from bindnordic.models.table import write_table
 

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import json
 import operator
+from dataclasses import dataclass
 from typing import Literal
-
 
 Scope = Literal["global", "rank"]
 

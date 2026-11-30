@@ -10,6 +10,15 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::functionObjects::fjordExchange
+
+Description
+    Executes a field programme at the configured solver stage and validates
+    the complete response before assigning output fields.
+*/
 #ifndef Foam_functionObjects_fjordExchange_H
 #define Foam_functionObjects_fjordExchange_H
 
@@ -100,6 +109,8 @@ public:
         const Time& runTime,
         const dictionary& dict
     );
+
+    //- Release the exchange and observation connections
     ~fjordExchange() override;
 
     fjordExchange(const fjordExchange&) = delete;
@@ -108,7 +119,11 @@ public:
     bool read(const dictionary& dict) override;
 #ifdef FOAMNORDIC_FOUNDATION
     wordList fields() const override;
-    bool executeAtStart() const override { return false; }
+    bool
+    executeAtStart() const override
+    {
+        return false;
+    }
 #endif
     bool execute() override;
     bool write() override;

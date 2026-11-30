@@ -111,10 +111,12 @@ def test_local_model_cpu_budget_is_detected_automatically(mocker) -> None:
     finally:
         mocker.stop(_mock_patch_1)
     assert value["placement"]["model_cpus_per_node"] == "auto"
-    assert value["runtime"]["host_cpus_per_task"] == 7
+    assert value["runtime"]["host_cpus_per_task"] == 5
+    assert value["runtime"]["allocation_cpus_per_node"] == 7
 
 
-def test_local_model_cpu_budget_can_be_overridden() -> None:
+def test_local_model_cpu_budget_can_be_overridden(monkeypatch) -> None:
+    monkeypatch.setattr("foamnordic.core.native_plan.local_cpu_budget", lambda: 8)
     example = example_longship()
     local = fno.Longship(
         case=example.case,
@@ -717,8 +719,8 @@ def test_plan_contains_native_lifecycle_invariants() -> None:
             "mem_per_cpu": None,
         },
     }
-    assert value["runtime"]["lifecycle"]["host_starts_first"] == True
-    assert value["runtime"]["lifecycle"]["fail_together"] == True
+    assert value["runtime"]["lifecycle"]["host_starts_first"] is True
+    assert value["runtime"]["lifecycle"]["fail_together"] is True
     assert value["runtime"]["allocation_cpus_per_node"] == 3
     assert value["runtime"]["placement"]["data_path"] == "ucx"
     assert value["closures"][0]["inputs"]["velocity_grad"] == {

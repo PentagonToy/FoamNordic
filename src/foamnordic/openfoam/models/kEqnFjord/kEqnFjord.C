@@ -178,7 +178,8 @@ kEqnFjord<BasicTurbulenceModel>::kEqnFjord(
         phi,
         transport
 #ifndef FOAMNORDIC_FOUNDATION
-        , propertiesName
+        ,
+        propertiesName
 #endif
     ),
     k_(IOobject(
@@ -245,7 +246,8 @@ kEqnFjord<BasicTurbulenceModel>::kEqnFjord(
     {
         const dictionary& transport
             = modelCoefficients.subDict("foamNordicTransport");
-        const word transportedField = Foam::foamNordic::dictionaryValue<word>(transport, "field");
+        const word transportedField
+            = Foam::foamNordic::dictionaryValue<word>(transport, "field");
         if (transportedField != "k")
         {
             FatalIOErrorInFunction(transport)
@@ -253,20 +255,33 @@ kEqnFjord<BasicTurbulenceModel>::kEqnFjord(
                 << exit(FatalIOError);
         }
         nativeDiffusivity_ = foamNordic::operations::Expression::parse(
-            Foam::foamNordic::dictionaryValue<Foam::string>(transport, "diffusivity")
+            Foam::foamNordic::dictionaryValue<Foam::string>(
+                transport,
+                "diffusivity"
+            )
         );
         nativeSource_ = foamNordic::operations::Expression::parse(
             Foam::foamNordic::dictionaryValue<Foam::string>(transport, "source")
         );
         nativeImplicitSink_ = foamNordic::operations::Expression::parse(
-            Foam::foamNordic::dictionaryValue<Foam::string>(transport, "implicitSink")
+            Foam::foamNordic::dictionaryValue<Foam::string>(
+                transport,
+                "implicitSink"
+            )
         );
         nativeNut_ = foamNordic::operations::Expression::parse(
             Foam::foamNordic::dictionaryValue<Foam::string>(transport, "nut")
         );
-        nativeLowerBound_ = Foam::foamNordic::dictionaryValue<scalar>(transport, "lowerBound");
+        nativeLowerBound_ = Foam::foamNordic::dictionaryValue<scalar>(
+            transport,
+            "lowerBound"
+        );
         const auto configuredProfileEvery
-            = Foam::foamNordic::dictionaryValue<label>(transport, "profileEvery", 0);
+            = Foam::foamNordic::dictionaryValue<label>(
+                transport,
+                "profileEvery",
+                0
+            );
         if (configuredProfileEvery < 0)
         {
             throw std::invalid_argument(
@@ -275,8 +290,11 @@ kEqnFjord<BasicTurbulenceModel>::kEqnFjord(
         }
         nativeProfileEvery_
             = static_cast<std::uint64_t>(configuredProfileEvery);
-        nativeProfileProgram_
-            = Foam::foamNordic::dictionaryValue<word>(transport, "profileProgram", typeName);
+        nativeProfileProgram_ = Foam::foamNordic::dictionaryValue<word>(
+            transport,
+            "profileProgram",
+            typeName
+        );
         nativeObservation_
             = foamNordic::FieldProgramObservation::create(transport);
     }
@@ -284,7 +302,11 @@ kEqnFjord<BasicTurbulenceModel>::kEqnFjord(
     {
         const dictionary& closureDict
             = modelCoefficients.subDict("foamNordicClosure");
-        const wordList outputFields = Foam::foamNordic::dictionaryValue<wordList>(closureDict, "outputs");
+        const wordList outputFields
+            = Foam::foamNordic::dictionaryValue<wordList>(
+                closureDict,
+                "outputs"
+            );
         directState_ = outputFields.size() == 2
             && ((outputFields[0] == "k" && outputFields[1] == "nut")
                 || (outputFields[0] == "nut" && outputFields[1] == "k"));
@@ -348,7 +370,10 @@ template<class BasicTurbulenceModel>
 tmp<volScalarField>
 kEqnFjord<BasicTurbulenceModel>::DkEff() const
 {
-    return Foam::foamNordic::makeTemporary<volScalarField>("DkEff", this->nut_ + this->nu());
+    return Foam::foamNordic::makeTemporary<volScalarField>(
+        "DkEff",
+        this->nut_ + this->nu()
+    );
 }
 
 template<class BasicTurbulenceModel>

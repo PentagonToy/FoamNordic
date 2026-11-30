@@ -201,19 +201,21 @@ TensorMap ArtifactModelKernel::evaluate(
     }
     bindnordic::Tensor model_predictions;
     auto backend_started = inference_started;
-    ExecutionContextPool::Lease backend_lease;
-    if (!capabilities_.concurrent_evaluation) {
-        backend_lease = backend_gate_.acquire(0);
+    {
+        ExecutionContextPool::Lease backend_lease;
+        if (!capabilities_.concurrent_evaluation) {
+            backend_lease = backend_gate_.acquire(0);
+        }
+        ExecutionCapacityPool::Lease capacity_lease;
+        if (capacity_) {
+            capacity_lease = capacity_->acquire(capacity_units_);
+        }
+        if (sampled) {
+            backend_started = std::chrono::steady_clock::now();
+        }
+        model_predictions = kernel_.evaluate(
+            packed.view().model_view(), exchange_index, physical_time, rank);
     }
-    ExecutionCapacityPool::Lease capacity_lease;
-    if (capacity_) {
-        capacity_lease = capacity_->acquire(capacity_units_);
-    }
-    if (sampled) {
-        backend_started = std::chrono::steady_clock::now();
-    }
-    model_predictions = kernel_.evaluate(
-        packed.view().model_view(), exchange_index, physical_time, rank);
     if (model_predictions.shape.empty()
         || model_predictions.shape.front() != active_cells.size()) {
         throw std::invalid_argument("Packed model output does not match its contract.");

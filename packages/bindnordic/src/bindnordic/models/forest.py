@@ -1,6 +1,6 @@
 """Portable, data-only scalar scikit-learn forest payloads."""
-import struct
 import math
+import struct
 
 
 def encode(model, width: int) -> bytes:

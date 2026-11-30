@@ -3,13 +3,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import statistics
 import tempfile
 import time
+from pathlib import Path
 
 from foamnordic.build.generations import collect_garbage, complete, pin, publish
-
 
 GENERATIONS = 256
 REPETITIONS = 7

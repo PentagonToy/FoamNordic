@@ -4,15 +4,15 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import statistics
-
-import foamnordic as fno
+from datetime import datetime, timezone
+from pathlib import Path
 
 import benchmarkNacaInteractive as benchmark
 import validateNutClosure as nutfjord
+
+import foamnordic as fno
 
 
 def wale_function(velocity_grad, delta, C_w=0.325):

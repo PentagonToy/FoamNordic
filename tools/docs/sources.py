@@ -1,24 +1,23 @@
 """Build a shared site from independent repository documents."""
-import os
 import hashlib
+import os
 import posixpath
 import re
 import subprocess
-import sys
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 from mkdocs.structure.files import File
-
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tools/docs'))
 from notebooks import render_notebook
 from portable_markdown import enhance
+
+ROOT = Path(__file__).resolve().parents[2]
 
 STACK = Path(os.environ.get('STACKNORDIC_DOCS_ROOT', ROOT.parent / 'StackNordic')).resolve()
 SOURCES = {}
 ROUTES = {}
+REVISIONS = {}
 REPOSITORIES = {ROOT: 'https://github.com/PentagonToy/FoamNordic', STACK: 'https://github.com/PentagonToy/StackNordic'}
 
 
@@ -27,6 +26,10 @@ def assemble(files, config):
         raise ValueError('Set STACKNORDIC_DOCS_ROOT to a StackNordic checkout containing docs/.')
     SOURCES.clear()
     ROUTES.clear()
+    for checkout in REPOSITORIES:
+        REVISIONS[checkout] = subprocess.check_output(
+            ['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True
+        ).strip()
 
     def add(name, source, owner):
         source = source.resolve()
@@ -73,12 +76,10 @@ def assemble(files, config):
         content += '\n## Check the result\n\n' + outcome + '\n'
         files.append(File.generated(config, name, content=content))
         SOURCES[name] = (source, ROOT)
-    revisions = [("FoamNordic", ROOT, subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()),
-                 ("StackNordic", STACK, (ROOT / 'tools/docs/stacknordic.ref').read_text().strip())]
     content = '# Documentation sources\n\n| Project | Document revision |\n| --- | --- |\n'
-    for name, owner, ref in revisions:
+    for name, owner in (('FoamNordic', ROOT), ('StackNordic', STACK)):
+        ref = REVISIONS[owner]
         content += f'| {name} | [{ref}]({REPOSITORIES[owner]}/commit/{ref}) |\n'
-    content += '\nThe build combines these source revisions. Package compatibility and numerical validation remain documented within each project.\n'
     files.append(File.generated(config, 'versions.md', content=content))
     return files
 
@@ -93,7 +94,7 @@ def rewrite_links(markdown, page, config, files):
     markdown = enhance(markdown)
     source, owner = SOURCES.get(page.file.src_uri, (ROOT / 'docs' / page.file.src_uri, ROOT))
 
-    def resolve(target, html=False):
+    def resolve(target):
         url = urlsplit(target)
         if url.scheme or url.netloc or not url.path:
             for project, repository in REPOSITORIES.items():
@@ -108,7 +109,7 @@ def rewrite_links(markdown, page, config, files):
             if local is None:
                 if destination.is_relative_to(owner) and destination.exists():
                     kind = 'tree' if destination.is_dir() else 'blob'
-                    ref = (ROOT / 'tools/docs/stacknordic.ref').read_text().strip() if owner == STACK else 'main'
+                    ref = REVISIONS[owner]
                     return f'{REPOSITORIES[owner]}/{kind}/{ref}/{quote(destination.relative_to(owner).as_posix())}' + (f'#{url.fragment}' if url.fragment else '')
                 raise ValueError(f'Unresolved repository link in {source}: {target}')
         result = posixpath.relpath(local, posixpath.dirname(page.file.src_uri) or '.')
@@ -118,10 +119,8 @@ def rewrite_links(markdown, page, config, files):
             query = 'revision=' + hashlib.sha256(Path(asset.abs_src_path).read_bytes()).hexdigest()[:12]
         return result + (f'?{query}' if query else '') + (f'#{url.fragment}' if url.fragment else '')
 
-    if page.file.src_uri == 'foamnordic/tutorials.md':
-        markdown = markdown.replace('## Run a tutorial', 'Notebook sources are linked on GitHub; access follows repository permissions.\n\n## Run a tutorial')
     markdown = re.sub(r'(\]\()([^\s)]+)(\))', lambda m: m[1] + resolve(m[2]) + m[3], markdown)
-    return re.sub(r'(\b(?:src|href)=["\'])([^"\']+)(["\'])', lambda m: m[1] + resolve(m[2], html=True) + m[3], markdown)
+    return re.sub(r'(\b(?:src|href)=["\'])([^"\']+)(["\'])', lambda m: m[1] + resolve(m[2]) + m[3], markdown)
 
 
 def write_redirects(config):

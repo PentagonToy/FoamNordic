@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from ..core.paths import path_from
-from ._field import available_times, read_case_field, select_time
+from ._field import _Snapshot, available_times, read_case_field, select_snapshot
 
 
 def case_path(value: Any) -> Path:
@@ -80,13 +80,13 @@ class Case:
     def times(self) -> tuple[float, ...]:
         return available_times(self._path)
 
-    def _time(
+    def _snapshot(
         self,
         *,
         time_idx: int | None,
         physical_time: float | None,
-    ) -> float:
-        return select_time(
+    ) -> _Snapshot:
+        return select_snapshot(
             self._path,
             time_idx=time_idx,
             physical_time=physical_time,
@@ -107,8 +107,8 @@ class Case:
         equivalent to ``time_idx=-1``.
         """
 
-        selected = self._time(time_idx=time_idx, physical_time=physical_time)
-        return read_case_field(self._path, name, selected)
+        snapshot = self._snapshot(time_idx=time_idx, physical_time=physical_time)
+        return read_case_field(snapshot.field_paths(name))
 
     def statistics(
         self,
@@ -122,17 +122,17 @@ class Case:
 
         A single field returns one metric dictionary; multiple fields return
         dictionaries keyed by field name. ``verbose=True`` additionally
-        displays the returned values as an Hedgehogs table.
+        displays the returned values as a Hedgehogs table.
         """
 
         if not isinstance(verbose, bool):
             raise TypeError("verbose must be a boolean")
         names = field_names(fields)
-        selected = self._time(time_idx=time_idx, physical_time=physical_time)
+        snapshot = self._snapshot(time_idx=time_idx, physical_time=physical_time)
         result: dict[str, dict[str, float]] = {}
         rows: list[list[str]] = []
         for name in names:
-            values = reduced_values(read_case_field(self._path, name, selected))
+            values = reduced_values(read_case_field(snapshot.field_paths(name)))
             metrics = {
                 "min": float(np.min(values)),
                 "max": float(np.max(values)),
@@ -141,9 +141,10 @@ class Case:
                 "rms": float(np.sqrt(np.mean(values**2))),
             }
             result[name] = metrics
-            rows.append([name, *(f"{metrics[key]:.6e}" for key in metrics)])
+            if verbose:
+                rows.append([name, *(f"{value:.6e}" for value in metrics.values())])
         if verbose:
-            display_statistics(f"OpenFOAM Field Statistics (t={selected:g})", rows)
+            display_statistics(f"OpenFOAM Field Statistics (t={snapshot.physical_time:g})", rows)
         return result if len(names) > 1 else result[names[0]]
 
 

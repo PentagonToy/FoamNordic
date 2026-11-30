@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 import ctypes
-from dataclasses import dataclass
 import errno
 import gc
-from io import BytesIO
 import inspect
 import os
-from pathlib import Path
 import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
 
 from .artifact import extract_payload, read_payload
 from .compiler import compile_source
-
 
 _MODEL_THREAD_ENVIRONMENT = (
     "OMP_NUM_THREADS",

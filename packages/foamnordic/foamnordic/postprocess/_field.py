@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
@@ -49,25 +51,28 @@ def numeric_times(directory: Path) -> dict[float, str]:
     return result
 
 
+def _common_times(timelines: Iterable[dict[float, str]]) -> tuple[float, ...]:
+    candidates = iter(timelines)
+    common = set(next(candidates, {}))
+    for timeline in candidates:
+        common.intersection_update(timeline)
+    return tuple(sorted(common))
+
+
 def available_times(case_dir: Path) -> tuple[float, ...]:
     processors = processor_directories(case_dir)
-    if not processors:
-        return tuple(sorted(numeric_times(case_dir)))
-    values = set(numeric_times(processors[0]))
-    for processor in processors[1:]:
-        values.intersection_update(numeric_times(processor))
-    return tuple(sorted(values))
+    return _common_times(numeric_times(path) for path in processors or (case_dir,))
 
 
-def select_time(
+def _select_time(
     case_dir: Path,
+    times: tuple[float, ...],
     *,
     time_idx: int | None,
     physical_time: float | None,
 ) -> float:
     if time_idx is not None and physical_time is not None:
         raise ValueError("time_idx and physical_time are mutually exclusive")
-    times = available_times(case_dir)
     if not times:
         raise FileNotFoundError(f"No OpenFOAM time directories were found in {case_dir}")
     if physical_time is not None:
@@ -94,34 +99,55 @@ def select_time(
         ) from error
 
 
-def _field_paths(case_dir: Path, physical_time: float, field_name: str) -> tuple[Path, ...]:
-    if not field_name or Path(field_name).name != field_name:
-        raise ValueError("field name must be one non-empty path component")
+@dataclass(frozen=True, slots=True)
+class _Snapshot:
+    physical_time: float
+    reconstructed: Path | None
+    processors: tuple[Path, ...]
+
+    def field_paths(self, field_name: str) -> tuple[Path, ...]:
+        if not field_name or Path(field_name).name != field_name:
+            raise ValueError("field name must be one non-empty path component")
+        if self.reconstructed is not None:
+            direct = self.reconstructed / field_name
+            if direct.is_file():
+                return (direct,)
+        if not self.processors:
+            raise FileNotFoundError(
+                f"OpenFOAM field {field_name!r} was not found at time {self.physical_time:g}"
+            )
+        paths = tuple(time_dir / field_name for time_dir in self.processors)
+        for path in paths:
+            if not path.is_file():
+                raise FileNotFoundError(
+                    f"OpenFOAM field {field_name!r} is missing from {path.parent.parent.name} "
+                    f"at time {self.physical_time:g}"
+                )
+        return paths
+
+
+def select_snapshot(
+    case_dir: Path,
+    *,
+    time_idx: int | None,
+    physical_time: float | None,
+) -> _Snapshot:
+    """Resolve the time and its reconstructed or processor directories once."""
+
     direct_times = numeric_times(case_dir)
-    if physical_time in direct_times:
-        direct = case_dir / direct_times[physical_time] / field_name
-        if direct.is_file():
-            return (direct,)
-    processors = processor_directories(case_dir)
-    if not processors:
-        raise FileNotFoundError(
-            f"OpenFOAM field {field_name!r} was not found at time {physical_time:g}"
-        )
-    paths = []
-    for processor in processors:
-        times = numeric_times(processor)
-        if physical_time not in times:
-            raise FileNotFoundError(
-                f"{processor.name} does not contain physical time {physical_time:g}"
-            )
-        path = processor / times[physical_time] / field_name
-        if not path.is_file():
-            raise FileNotFoundError(
-                f"OpenFOAM field {field_name!r} is missing from {processor.name} "
-                f"at time {physical_time:g}"
-            )
-        paths.append(path)
-    return tuple(paths)
+    processor_times = {
+        path: numeric_times(path) for path in processor_directories(case_dir)
+    }
+    times = _common_times(processor_times.values() or (direct_times,))
+    selected = _select_time(
+        case_dir, times, time_idx=time_idx, physical_time=physical_time
+    )
+
+    return _Snapshot(
+        physical_time=selected,
+        reconstructed=case_dir / direct_times[selected] if selected in direct_times else None,
+        processors=tuple(path / timeline[selected] for path, timeline in processor_times.items()),
+    )
 
 
 def mesh_file(case_dir: Path, physical_time: float, name: str) -> Path:
@@ -159,18 +185,15 @@ def read_field_file(path: Path) -> np.ndarray:
     return np.broadcast_to(field.values, field_shape).copy()
 
 
-def read_case_field(case_dir: Path, field_name: str, physical_time: float) -> np.ndarray:
-    arrays = [
-        read_field_file(path)
-        for path in _field_paths(case_dir, physical_time, field_name)
-    ]
+def read_case_field(field_paths: tuple[Path, ...]) -> np.ndarray:
+    arrays = [read_field_file(path) for path in field_paths]
 
     if len(arrays) == 1:
         return arrays[0]
 
     shape = arrays[0].shape[1:]
     if any(array.shape[1:] != shape for array in arrays[1:]):
-        raise ValueError(f"Decomposed field {field_name!r} has incompatible shapes")
+        raise ValueError(f"Decomposed field {field_paths[0].name!r} has incompatible shapes")
 
     return np.concatenate(arrays, axis=0)
 

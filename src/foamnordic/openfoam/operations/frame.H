@@ -10,6 +10,15 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::foamNordic::operations::OperationFrame
+
+Description
+    Binds OpenFOAM fields to expressions and manages their evaluation
+    and assignment within one invocation.
+*/
 #ifndef Foam_foamNordic_operations_frame_H
 #define Foam_foamNordic_operations_frame_H
 

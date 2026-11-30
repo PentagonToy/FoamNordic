@@ -9,6 +9,7 @@ from bindnordic.models.runtime import (
 from bindnordic.models.runtime import (
     configure_model_threads as _configure_model_threads,
 )
+from foamnordic._cli import _default_jobs
 from foamnordic.core.native_plan import local_cpu_budget
 from foamnordic.execution.resident import (
     _parser,
@@ -32,6 +33,17 @@ def test_local_cpu_budget_respects_process_affinity(mocker) -> None:
         assert local_cpu_budget() == 3
     finally:
         mocker.stop(affinity)
+
+
+def test_local_and_build_cpu_budgets_respect_slurm_and_affinity(monkeypatch) -> None:
+    monkeypatch.setattr(os, "cpu_count", lambda: 64)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(6)), raising=False)
+    monkeypatch.setenv("SLURM_CPUS_ON_NODE", "32")
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "4")
+    assert local_cpu_budget() == _default_jobs() == 4
+
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
+    assert local_cpu_budget() == _default_jobs() == 6
 
 
 def test_model_thread_budget_caps_native_runtime_environment(mocker) -> None:

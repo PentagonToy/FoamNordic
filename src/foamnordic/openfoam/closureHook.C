@@ -32,8 +32,11 @@ ClosureHook::readInputs(
 )
 {
     const auto names = dictionaryValue<wordList>(dict, "inputs");
-    const auto expressions
-        = dictionaryValue<List<string>>(dict, "inputExpressions", List<string>());
+    const auto expressions = dictionaryValue<List<string>>(
+        dict,
+        "inputExpressions",
+        List<string>()
+    );
     const auto patches
         = dictionaryValue<wordList>(dict, "inputPatches", wordList());
     if (!expressions.empty() && expressions.size() != names.size())

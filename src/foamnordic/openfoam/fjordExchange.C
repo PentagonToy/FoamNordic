@@ -158,7 +158,8 @@ fjordExchange::read(
                "pressureCorrected, or timeStepEnd"
             << exit(FatalIOError);
     }
-    const auto cadence = dictionaryValue<word>(dict, "exchangeControl", "timeStep");
+    const auto cadence
+        = dictionaryValue<word>(dict, "exchangeControl", "timeStep");
     if (cadence == "timeStep")
     {
         sequence_->configure(foamnordic::adapter::ExchangeCadence::time_step);
@@ -247,40 +248,28 @@ fjordExchange::exchange()
             const auto started = std::chrono::steady_clock::now();
             const auto exchangeIndex = *selected;
             foamNordic::operations::OperationFrame frame(mesh_);
-            std::vector<std::string> snapshots(outputs_.size());
+            std::vector<foamNordic::operations::Expression> snapshots;
+            snapshots.reserve(outputs_.size());
             forAll(outputs_, index)
             {
-                snapshots[index] = frame.snapshot(
-                    outputExpressions_[index],
-                    static_cast<std::size_t>(index)
+                snapshots.push_back(
+                    {
+                        frame.snapshot(outputExpressions_[index], index),
+                        {},
+                    }
                 );
             }
             forAll(outputs_, index)
             {
-                frame.validateAssignment(
-                    outputs_[index],
-                    Foam::foamNordic::operations::Expression::parse(
-                        snapshots[index]
-                    )
-                );
+                frame.validateAssignment(outputs_[index], snapshots[index]);
             }
             forAll(outputs_, index)
             {
-                frame.assign(
-                    outputs_[index],
-                    Foam::foamNordic::operations::Expression::parse(
-                        snapshots[index]
-                    )
-                );
+                frame.assign(outputs_[index], snapshots[index]);
             }
             forAll(outputs_, index)
             {
-                frame.correctBoundary(
-                    outputs_[index],
-                    Foam::foamNordic::operations::Expression::parse(
-                        snapshots[index]
-                    )
-                );
+                frame.correctBoundary(outputs_[index], snapshots[index]);
             }
             const auto elapsed
                 = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -300,9 +289,9 @@ fjordExchange::exchange()
         const auto exchangeStarted = std::chrono::steady_clock::now();
         foamnordic::adapter::InputFieldMap inputs;
         foamnordic::adapter::OutputFieldMap outputs;
-        inputScratch_.clear();
+        inputs.reserve(inputs_.size());
+        outputs.reserve(outputs_.size());
         inputScratch_.resize(inputs_.size());
-        outputScratch_.clear();
         outputScratch_.resize(outputs_.size());
         forAll(inputs_, index)
         {
@@ -399,19 +388,25 @@ fjordExchange::write()
 
 #ifdef FOAMNORDIC_FOUNDATION
 void
-fjordExchange::topoChange(const polyTopoChangeMap&)
+fjordExchange::topoChange(
+    const polyTopoChangeMap&
+)
 {
     topology_.markChanged();
 }
 
 void
-fjordExchange::mapMesh(const polyMeshMap&)
+fjordExchange::mapMesh(
+    const polyMeshMap&
+)
 {
     topology_.markChanged();
 }
 
 void
-fjordExchange::distribute(const polyDistributionMap&)
+fjordExchange::distribute(
+    const polyDistributionMap&
+)
 {
     topology_.markChanged();
 }

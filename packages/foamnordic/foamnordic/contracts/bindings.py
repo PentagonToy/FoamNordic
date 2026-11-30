@@ -12,7 +12,6 @@ from ..core.paths import PathInput
 from ..models.artifact import TensorContract, load
 from .adapters import AdapterContract, adapter_contract
 
-
 _ALIASES = {
     "velocitygrad": "grad(U)",
     "velocitygradient": "grad(U)",

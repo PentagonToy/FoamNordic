@@ -10,6 +10,14 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::foamNordic::FieldProgramObservation
+
+Description
+    Publishes rank-local field summaries for a declared observation contract.
+*/
 #ifndef Foam_foamNordic_fieldProgramObservation_H
 #define Foam_foamNordic_fieldProgramObservation_H
 

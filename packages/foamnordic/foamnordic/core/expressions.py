@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
 import re
+from dataclasses import dataclass
 
 from .validation import require_nonempty
-
 
 _ARITIES = {
     "add": frozenset({2}),

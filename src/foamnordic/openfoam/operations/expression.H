@@ -10,6 +10,14 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::foamNordic::operations::Expression
+
+Description
+    Represents a parsed field expression and its nested arguments.
+*/
 #ifndef Foam_foamNordic_operations_expression_H
 #define Foam_foamNordic_operations_expression_H
 

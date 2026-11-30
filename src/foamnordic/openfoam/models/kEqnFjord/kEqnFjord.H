@@ -10,6 +10,15 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::LESModels::kEqnFjord
+
+Description
+    Solves the subgrid-scale kinetic-energy equation with a field programme
+    or configured native expressions for its closure terms.
+*/
 #ifndef Foam_LESModels_kEqnFjord_H
 #define Foam_LESModels_kEqnFjord_H
 
@@ -105,6 +114,7 @@ public:
         const word& type = typeName
     );
 
+    //- Release the closure and observation resources
     ~kEqnFjord() override;
 
 

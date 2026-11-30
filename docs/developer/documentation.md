@@ -4,7 +4,7 @@ The [Nordic documentation site](https://pentagontoy.github.io/FoamNordic/) separ
 
 ## Sources and build
 
-FoamNordic pages come from this repository. StackNordic pages come from its own `docs/` directory and README at the commit recorded in `tools/docs/stacknordic.ref`. Edit each project's original documents; the site creates no second source copy. `docs/home.md` and `docs/workflows/` own the shared overview and hand-off guides.
+FoamNordic and StackNordic pages come from their respective repositories. The publication workflow checks out the StackNordic commit in `tools/docs/stacknordic.ref`. Edit each project's original documents. Shared pages live in `docs/home.md` and `docs/workflows/`.
 
 For a local build, set the StackNordic checkout explicitly or place it beside FoamNordic. Use the documentation environment with `requirements-docs.txt` installed. Zensical renders the site; MkDocs core remains pinned only for the existing source/file adapter:
 
@@ -12,7 +12,7 @@ For a local build, set the StackNordic checkout explicitly or place it beside Fo
 STACKNORDIC_DOCS_ROOT=/path/to/StackNordic python tools/docs/build.py --workspace /path/to/output/work --site-dir /path/to/output/site
 ```
 
-The build script assembles temporary Markdown, rewrites project links and copies SVG assets before invoking Zensical. The Zensical renderer uses no Python hooks. Repeated builds replace only marked generated output; source documents remain untouched. Source-code links remain on GitHub and follow that repository's permissions. Builds execute neither notebooks nor scientific workloads.
+The build stages Markdown and SVG assets before invoking Zensical. It records the two checked-out commits and uses those revisions for repository links. Local previews include edits from the working trees. Repeated builds replace marked generated output.
 
 ## Publication
 

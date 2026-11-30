@@ -3,28 +3,29 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import sys
 import threading
+from contextlib import contextmanager
+from pathlib import Path
 from time import monotonic
 from typing import Iterator, Sequence, TextIO
 
-from bindnordic.models.artifact import load as load_artifact, read_payload
+from bindnordic.models.artifact import load as load_artifact
+from bindnordic.models.artifact import read_payload
 
 from .build.onnxruntime import VERSION as ONNXRUNTIME_VERSION
 from .build.onnxruntime import resolve as resolve_onnxruntime
 from .core.managed import generated_kind, mark_generated
+from .core.native_plan import local_cpu_budget
 from .execution.mpi import write_runtime_profile
 from .execution.runtime_paths import active_runtime_candidates, platform_tag, profile
 from .execution.templates import read as read_template
-
 
 _FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
 
@@ -147,10 +148,11 @@ def _source_root(explicit: Path | None) -> Path | None:
 
 
 def _default_jobs() -> int:
+    budget = local_cpu_budget()
     value = os.environ.get("SLURM_CPUS_PER_TASK")
     if value and value.isdigit() and int(value) > 0:
-        return int(value)
-    return min(os.cpu_count() or 1, 8)
+        return budget
+    return min(budget, 8)
 
 
 def _installed_openfoam_library(runtime: Path) -> Path:
@@ -542,9 +544,20 @@ def _build(args: argparse.Namespace, stream: TextIO) -> int:
     _Terminal(stream).section("Native build")
     if args.dry_run:
         return _build_direct(args, stream)
-    from .build.generations import collect_garbage, complete, dependency_identity, fingerprint, locked, publish, source_identity, tool_identity
-    import bindnordic
     import uuid
+
+    import bindnordic
+
+    from .build.generations import (
+        collect_garbage,
+        complete,
+        dependency_identity,
+        fingerprint,
+        locked,
+        publish,
+        source_identity,
+        tool_identity,
+    )
 
     source = _source_root(args.source)
     if source is None or not shutil.which("wmake"):

@@ -4,15 +4,15 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import statistics
-
-import foamnordic as fno
+from datetime import datetime, timezone
+from pathlib import Path
 
 import benchmarkNacaInteractive as benchmark
 import validateNutClosure as nutfjord
+
+import foamnordic as fno
 
 
 def smagorinsky_function(velocity_grad, delta, C_k=0.0265463553, C_e=1.048):

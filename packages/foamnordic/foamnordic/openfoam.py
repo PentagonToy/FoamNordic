@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field as dataclass_field
-from pathlib import Path
 import re
 import shlex
 import sys
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
 
 from .core.openfoam_reader import Field, read_case_fields
 from .core.paths import PathInput, path_from
 from .core.validation import require_nonempty, require_positive
-
 
 _DEFAULT_OF_CMD: str | None = None
 _DEFAULT_SHELL = "bash"

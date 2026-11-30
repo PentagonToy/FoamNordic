@@ -10,6 +10,15 @@
  * This file is part of FoamNordic.
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+/*
+Class
+    Foam::foamNordic::ClosureHook
+
+Description
+    Resolves declared inputs and invokes a field programme through its
+    resident session.
+*/
 #ifndef Foam_foamNordic_closureHook_H
 #define Foam_foamNordic_closureHook_H
 
@@ -69,6 +78,8 @@ public:
     using InputBinder = std::function<void(operations::OperationFrame&)>;
 
     explicit ClosureHook(const dictionary& dict);
+
+    //- Shut down the field programme
     ~ClosureHook() noexcept;
 
     ClosureHook(const ClosureHook&) = delete;
