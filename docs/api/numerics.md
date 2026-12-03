@@ -2,6 +2,17 @@
 
 `fno.Math` provides backend-neutral array algebra, while `fno.Field` describes OpenFOAM fields and finite-volume operations. NumPy arrays remain in NumPy, JAX arrays and tracers remain in JAX, and symbolic field expressions are evaluated by OpenFOAM at the declared solver boundary.
 
+## API index
+
+| API | Purpose | Returns |
+| --- | --- | --- |
+| [`fno.Field(name)`](#field-and-context-reference) | Bind a stored OpenFOAM field | Field expression |
+| [`fno.Field.runtime(name, kind=...)`](#fieldruntime) | Bind an adapter-created field with a declared type | Field expression |
+| [`fno.Field.transport(...)`](#native-transport) | Declare an adapter-owned transport solve | Field expression |
+| [`fno.Context.delta_time()`](#field-and-context-reference) | Read the active OpenFOAM time step | Scalar expression |
+| [`fno.Math`](#math-reference) | Combine arrays or symbolic field expressions | Array or field expression |
+| [`fno.Random`](#random-keys) | Derive keys and draw random values | Key or draw |
+
 ## Execution lanes
 
 | API | Operations | OpenFOAM native graph |
@@ -105,6 +116,7 @@ Field expressions support matching-field addition and subtraction. Multiplicatio
 | API | Signature | Result or constraint |
 | --- | --- | --- |
 | Stored field | `fno.Field(name)` | Field named by a non-empty OpenFOAM word |
+| [Adapter-created field](#fieldruntime) | `fno.Field.runtime(name, *, kind)` | Available from the solver adapter at the call site |
 | Explicit stored field | `fno.Field.field(name)` | Equivalent to `fno.Field(name)` |
 | Boundary patch | `fno.Field.patch(name, patch_name)` | One named patch of a stored field |
 | Field family | `fno.Field.fields(pattern)` | Wildcard selection containing at least one `*` |
@@ -134,6 +146,21 @@ fno.Field.transport(value, *, diffusivity, source, implicit_sink,
 Finite-volume operators use the copied `system/fvSchemes`. Exact schemes and usable section defaults are preserved. Convenient mode adds a fallback only when both are absent; strict mode rejects the missing scheme.
 
 Fallbacks are `Gauss linear` for gradient, curl and divergence, and `Gauss linear corrected` for Laplacians. The source case stays unchanged.
+
+### `Field.runtime()`
+
+Bind a field supplied by the solver adapter at the call site. Declare `kind` so FoamNordic can determine the layout when the field has no source-case file. Supported kinds are `"scalar"`, `"vector"`, `"spherical_tensor"`, `"symm_tensor"` and `"tensor"`. Use `Field(name)` for stored fields, whose layout FoamNordic reads from the case.
+
+```python
+h_absolute = (
+    fno.Field.runtime("h", kind="scalar")
+    + fno.Field.runtime("hChemical", kind="scalar")
+)
+inputs = {"h_a_tilde": h_absolute}
+outputs = {"support": fno.Field.runtime("support", kind="scalar")}
+```
+
+Here the adapter supplies both enthalpy components and a writable scalar `support` field. Runtime output bindings must refer to a field the adapter provides for writing. See [Couple reaction and state models](closures.md#couple-reaction-and-state-models) for their use in a reaction and state pair.
 
 ## Native algebra
 
@@ -229,9 +256,20 @@ Reusing a key repeats a draw; split keys for independent draws. Distributions ar
 | API | Principal arguments | Defaults or constraint |
 | --- | --- | --- |
 | `Random.key` | `seed`, `scope` | `scope="global"`; scope is `global` or `rank` |
+| `Random.fold_in` | `key`, `data` | Returns a new deterministic key. FoamNordic keys accept an integer, string or bytes as data. JAX keys accept an integer. |
 | `Random.split` | `key`, `count` | `count=2`; positive integer |
 | `Random.uniform` | `key`, `low`, `high`, `shape` | `low=0.0`, `high=1.0`, `shape=None` |
 | `Random.normal` | `key`, `mean`, `std`, `shape` | `mean=0.0`, `std=1.0`, `shape=None` |
 | `Random.integers` | `key`, `low`, `high`, `shape` | `high=None`, `shape=None`; follows NumPy half-open interval semantics |
 | `Random.bernoulli` | `key`, `probability`, `shape` | `probability=0.5`, `shape=None`; probability lies in `[0, 1]` |
 | `Random.to_jax` | `key` | Returns a JAX PRNG key |
+
+### `Random.fold_in()`
+
+Use `fold_in` to derive a key from a stable identifier and `split` to request several child keys.
+
+```python
+root_key = fno.Random.key(42)
+reaction_key = fno.Random.fold_in(root_key, "reaction")
+state_key = fno.Random.fold_in(root_key, "state")
+```

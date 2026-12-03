@@ -2,29 +2,21 @@
 
 FoamNordic's Python API declares a workload, compiles an immutable plan, launches an isolated OpenFOAM case, and consumes durable results. Python is a control plane; native code owns repeated solver execution, field access, scaling, inference, transport, and atomic publication.
 
-## Public namespace
+## Find an API by task
 
-The top-level namespace is intentionally small. Grouped namespaces collect related operations; direct declarations define a workload.
-
-| Group | Public names | Use it for |
+| Task | Reference | Public API |
 | --- | --- | --- |
-| Workload | `OpenFOAM`, `Field`, `Context`, `Math`, `Operator`, `Closure`, `Transform`, `Observe` | Declare case inputs, field programmes, and monitoring |
-| Execution | `Longship`, `Slurm`, `Runtime` | Compile, place, launch, control, and inspect a run |
-| Model artefacts | `Tensor`, `Export`, `Models` | Export, inspect, validate, and deploy FNOM artefacts |
-| Results | `Postprocess` | Read fields and compare runs |
-| Reproducibility | `Random` | Declare deterministic stochastic programmes |
-
-Lowercase modules and older helper names remain importable only for compatibility. New code should use the names above.
-
-## Reference map
-
-| Task | Reference | Main API |
-| --- | --- | --- |
-| Declare and launch an OpenFOAM workload | [Run control](run-control.md) | `OpenFOAM`, `Operator`, `Closure`, `Transform`, `Observe`, `Longship`, `Slurm`, `Runtime` |
-| Build symbolic field programmes | [Numerics](numerics.md) | `Field`, `Context`, `Math`, `Random` |
-| Export or inspect a model or table | [Models and FNOM](model-artifact.md) | `Tensor`, `Export`, `Models` |
+| Configure a case, request resources, or launch | [Run control](run-control.md) | `OpenFOAM`, `Longship`, `Slurm`, `Runtime.Attached` |
+| Inspect a plan before launch | [Compile a workload](run-control.md#longshipcompile) | `Longship.compile`, `Runtime.CompiledPlan` |
+| Bind one or more closure models, tables, or functions | [Closures and transforms](closures.md) | `Closure`, `Operator`, `Transform` |
+| Map stored or adapter-created fields | [Field and Context](numerics.md#field-and-context-reference) | `Field`, `Field.runtime`, `Context` |
+| Write a numerical or stochastic closure | [Numerics](numerics.md) | `Math`, `Random`, `Field.transport` |
+| Watch a run or inspect its outputs | [Observations](run-control.md#observations) and [run results](run-control.md#runtimeresult) | `Observe`, `Runtime.Run`, `Runtime.Result` |
+| Export or inspect an FNOM model or table | [Models and FNOM](model-artifact.md) | `Tensor`, `Export`, `Models` |
 | Read, summarise, or compare stored fields | [Postprocessing](postprocess.md) | `Postprocess` |
-| Install, inspect, or maintain a runtime | [Command-line interface](command-line.md) | `foamnordic` |
+| Build, inspect, or maintain a runtime | [Command-line interface](command-line.md) | `foamnordic` |
+
+Examples use `import foamnordic as fno`. Prefer the public namespaces listed here when writing new code. Lowercase modules and older helper names remain importable for compatibility.
 
 ## Reference conventions
 

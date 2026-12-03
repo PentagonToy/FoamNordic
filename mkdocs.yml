@@ -72,6 +72,7 @@ nav:
       - API:
           - Overview: foamnordic/api/README.md
           - Run control: foamnordic/api/run-control.md
+          - Closures and transforms: foamnordic/api/closures.md
           - Numerics: foamnordic/api/numerics.md
           - Models and FNOM: foamnordic/api/model-artifact.md
           - Postprocessing: foamnordic/api/postprocess.md

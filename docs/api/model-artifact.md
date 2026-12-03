@@ -134,7 +134,7 @@ All remaining parameters follow `Export.sklearn`. Equinox payloads execute in a 
 fno.Models.load(path)
 ```
 
-`Models.load()` validates the FNOM container and returns read-only metadata without loading its payload for execution.
+`Models.load()` validates the FNOM container and returns read-only metadata without loading its payload for execution. Check `artifact.inputs` and `artifact.outputs` in order when matching existing artefacts to field bindings. To couple the artefact directly, use [`Operator.model()` or `Operator.table()`](closures.md#operator). If the solver also needs a derived diagnostic, see the [resident callback example](closures.md#operatorfunction).
 
 ```python
 import foamnordic as fno
