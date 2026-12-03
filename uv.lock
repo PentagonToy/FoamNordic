@@ -35,7 +35,7 @@ wheels = [
 
 [[package]]
 name = "bindnordic"
-version = "1.0.14"
+version = "1.1.0"
 source = { virtual = "packages/bindnordic" }
 dependencies = [
     { name = "cloudpickle" },
@@ -210,7 +210,7 @@ wheels = [
 
 [[package]]
 name = "foamnordic"
-version = "1.0.14"
+version = "1.1.0"
 source = { editable = "packages/foamnordic" }
 dependencies = [
     { name = "cloudpickle" },
@@ -321,9 +321,9 @@ dependencies = [
     { name = "matplotlib" },
     { name = "rich" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4e/40/fac3ff93ffeb3ccd1c9166078ec719fad531654d571505afbcfe97c340b0/hedgehogs-0.1.1.tar.gz", hash = "sha256:000834ba325f84109024a949e05154f3f19e726fbcdf3efa1dbe10eca8562e2f", size = 1378980, upload-time = "2026-12-02T10:35:21.604266Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4e/40/fac3ff93ffeb3ccd1c9166078ec719fad531654d571505afbcfe97c340b0/hedgehogs-0.1.1.tar.gz", hash = "sha256:000834ba325f84109024a949e05154f3f19e726fbcdf3efa1dbe10eca8562e2f", size = 1378980, upload-time = "2026-12-02T10:35:21.604Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5e/41/7a629575a2da2f9eca3ffdb52d5cd428946b7db62c77bd34c05c85b85ba1/hedgehogs-0.1.1-py3-none-any.whl", hash = "sha256:b75dc09d2002c911d4b63ab936891d8c0057b45d9d30a008f4316e227d0b3c38", size = 77965, upload-time = "2026-12-02T10:35:16.867677Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/41/7a629575a2da2f9eca3ffdb52d5cd428946b7db62c77bd34c05c85b85ba1/hedgehogs-0.1.1-py3-none-any.whl", hash = "sha256:b75dc09d2002c911d4b63ab936891d8c0057b45d9d30a008f4316e227d0b3c38", size = 77965, upload-time = "2026-12-02T10:35:16.867Z" },
 ]
 
 [[package]]

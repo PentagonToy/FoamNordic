@@ -2,7 +2,7 @@
 
 This changelog records user-visible changes in reverse chronological order. Internal refactors and superseded protocol revisions are omitted; the documentation describes the current FoamNordic contract.
 
-## Unreleased
+## [1.1.0] - 2026-12-03
 
 - Divide each Slurm ModelHost CPU budget evenly across resident programmes by default. Override individual inference limits with `Scheduler.Model(threads={...})` and inspect the resolved limits in the compiled plan.
 - Show a single report from `summary()`, `statistics(verbose=True)` and `Postprocess.compare(verbose=True)` in notebooks. Use `summary(display=False)` or quiet postprocessing to retrieve the data.

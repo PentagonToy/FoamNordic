@@ -9,7 +9,7 @@ artifacts, Runtime for plans and run handles, and Postprocess for stored fields.
 # Compatibility names remain importable without cluttering interactive discovery.
 # ruff: noqa: F401
 
-__version__ = "1.0.14"
+__version__ = "1.1.0"
 
 from . import export, math, models, openfoam, postprocess, random, runtime
 from .core.expressions import (
