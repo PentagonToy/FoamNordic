@@ -19,8 +19,8 @@ flowchart LR
 | --- | --- | --- |
 | `fno.Postprocess.Case(source)` | Open a stored OpenFOAM result | `Postprocess.Case` |
 | `case.field(...)` | Read one internal field | `numpy.ndarray` |
-| `case.statistics(...)` | Calculate scalar or magnitude statistics | Metric dictionary |
-| `fno.Postprocess.compare(...)` | Compare matching fields from two cases | Per-field metric dictionary |
+| `case.statistics(...)` | Calculate scalar or magnitude statistics | Metric dictionary or `None` with `verbose=True` |
+| `fno.Postprocess.compare(...)` | Compare matching fields from two cases | Per-field metric dictionary or `None` with `verbose=True` |
 
 ## Open a result or case
 
@@ -75,11 +75,8 @@ Reconstructed and `processor*` cases are supported. Uniform fields are expanded 
 ## Statistics
 
 ```python
-statistics = post.statistics(
-    ["U", "p", "nut"],
-    time_idx=-1,
-    verbose=True,
-)
+post.statistics(["U", "p", "nut"], verbose=True)
+statistics = post.statistics(["U", "p", "nut"])
 ```
 
 ```python
@@ -91,9 +88,9 @@ post.statistics(fields, *, time_idx=None, physical_time=None, verbose=False)
 | `fields` | `str \| Iterable[str]` | required | One field name or a non-empty collection |
 | `time_idx` | `int \| None` | `None` | Mutually exclusive with `physical_time` |
 | `physical_time` | `float \| None` | `None` | Mutually exclusive with `time_idx` |
-| `verbose` | `bool` | `False` | Display the returned values in a compact table |
+| `verbose` | `bool` | `False` | Display the metrics in a compact table and return `None` |
 
-The result contains `min`, `max`, `mean`, `std`, and `rms`. Vector and tensor fields use the Euclidean or Frobenius magnitude of each cell. The calculation is always returned as ordinary dictionaries. `verbose=True` additionally displays a compact Hedgehogs table; the default is quiet.
+The result contains `min`, `max`, `mean`, `std`, and `rms`. Vector and tensor fields use the Euclidean or Frobenius magnitude of each cell. The default returns dictionaries for further analysis. Use `verbose=True` to show a Hedgehogs table and return `None`.
 
 ## Compare two runs
 
@@ -113,6 +110,6 @@ fno.Postprocess.compare(reference, candidate, *, fields, time_idx=None,
                         physical_time=None, mesh="strict", verbose=False)
 ```
 
-The returned metrics are `mae`, `rmse`, `max_abs` and `relative_l2`. `mesh="strict"` checks the mesh for the layout actually used to read each field. Both fields must use compatible reconstructed or processor ordering. Each mesh object is resolved at or before that case's selected time, with `constant/polyMesh` as the fallback. `mesh="shape"` checks array shape only.
+The default returns `mae`, `rmse`, `max_abs` and `relative_l2` for each field. Use `verbose=True` to show the comparison table and return `None`. `mesh="strict"` checks the mesh for the layout actually used to read each field. Both fields must use compatible reconstructed or processor ordering. Each mesh object is resolved at or before that case's selected time, with `constant/polyMesh` as the fallback. `mesh="shape"` checks array shape only.
 
 Dataset construction, reconstruction, filtering, format conversion, and extended analysis belong to StackNordic.

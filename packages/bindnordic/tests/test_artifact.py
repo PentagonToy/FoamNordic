@@ -1,6 +1,8 @@
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import joblib
 import numpy as np
@@ -13,6 +15,7 @@ from bindnordic.models.artifact import (
     read_payload,
     register_scaler_adapter,
 )
+from bindnordic.models import artifact as artifact_module
 from bindnordic.models.payloads import write_joblib
 from bindnordic.models.schema import model_format
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
@@ -22,6 +25,42 @@ def test_generic_bundle_writer_is_internal() -> None:
     import bindnordic.models as models
 
     assert not hasattr(models, "write_bundle")
+
+
+def test_bundle_export_is_atomic_for_concurrent_and_failed_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "model.fnom"
+    payloads = (tmp_path / "first.joblib", tmp_path / "second.joblib")
+    for path in payloads:
+        path.write_bytes(path.stem.encode())
+
+    def export(payload: Path) -> None:
+        _write_bundle(destination, payload, payload.stem, "joblib", [("x", 1)], [("y", 1)])
+
+    barrier = Barrier(2, timeout=5)
+    copy = artifact_module.shutil.copyfileobj
+
+    def concurrent_copy(source, output, length):
+        copy(source, output, length)
+        barrier.wait()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(artifact_module.shutil, "copyfileobj", concurrent_copy)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(export, payloads))
+    committed = destination.read_bytes()
+    assert read_payload(destination).decode() == load(destination).name
+
+    def failed_copy(source, output, length):
+        output.write(source.read(1))
+        raise OSError("copy failed")
+
+    monkeypatch.setattr(artifact_module.shutil, "copyfileobj", failed_copy)
+    with pytest.raises(OSError, match="copy failed"):
+        export(payloads[0])
+    assert destination.read_bytes() == committed
+    assert not list(tmp_path.glob(".*.tmp"))
 
 
 def test_round_trip_preserves_contract_scalers_and_payload():

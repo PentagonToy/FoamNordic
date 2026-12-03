@@ -94,7 +94,7 @@ def test_node_host_rewrites_each_ready_marker() -> None:
     not native_available(), reason="nanobind extension is not installed"
 )
 def _longship(*, coupled: bool = False) -> fno.Longship:
-    case = fno.openfoam.Case(
+    case = fno.OpenFOAM.Case(
         case_dir="case",
         run_dir="workspace",
         of_cmd="openfoam/2512",
@@ -105,20 +105,21 @@ def _longship(*, coupled: bool = False) -> fno.Longship:
         closures = (
             fno.Closure(
                 name="test-closure",
-                artifact="model.fnom",
-                inputs={"U": fno.field("U")},
-                outputs={"nut": fno.field("nut")},
+                operator=fno.Operator.model("model.fnom"),
+                inputs={"U": fno.Field("U")},
+                outputs={"nut": fno.Field("nut")},
             ),
         )
     return fno.Longship(
         name="baseline",
         case=case,
         closures=closures,
-        scheduler=fno.Slurm(
+        scheduler=fno.Scheduler(
+            type="slurm",
             account="project_example",
             partition="small",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(
+            openfoam=fno.Scheduler.OpenFOAM(
                 nodes=1,
                 ntasks=2,
                 cpus_per_task=1,
@@ -173,9 +174,10 @@ def test_batch_omits_optional_account_and_partition() -> None:
             run_dir="workspace",
             ranks=1,
         ),
-        scheduler=fno.Slurm(
+        scheduler=fno.Scheduler(
+            type="slurm",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(nodes=1, ntasks=1),
+            openfoam=fno.Scheduler.OpenFOAM(nodes=1, ntasks=1),
         ),
     )
 
@@ -241,7 +243,7 @@ def test_coupled_batch_reserves_native_sidecar_task(mocker) -> None:
 def test_explicit_resources_keep_solver_and_model_cpu_shapes_separate(
     solver_memory, model_memory
 ) -> None:
-    case = fno.openfoam.Case(
+    case = fno.OpenFOAM.Case(
         case_dir="case",
         run_dir="workspace",
         of_cmd="openfoam/2512",
@@ -249,24 +251,25 @@ def test_explicit_resources_keep_solver_and_model_cpu_shapes_separate(
     )
     closure = fno.Closure(
         name="nutFjord",
-        artifact="model.fnom",
-        inputs={"U": fno.field("U")},
-        outputs={"nut": fno.field("nut")},
+        operator=fno.Operator.model("model.fnom"),
+        inputs={"U": fno.Field("U")},
+        outputs={"nut": fno.Field("nut")},
     )
     longship = fno.Longship(
         case=case,
         closures=(closure,),
-        scheduler=fno.Slurm(
+        scheduler=fno.Scheduler(
+            type="slurm",
             account="project_example",
             partition="small",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(
+            openfoam=fno.Scheduler.OpenFOAM(
                 nodes=1,
                 ntasks=16,
                 cpus_per_task=1,
                 mem_per_cpu=solver_memory,
             ),
-            model=fno.Slurm.model(cpus_per_task=8, mem_per_cpu=model_memory),
+            model=fno.Scheduler.Model(cpus_per_task=8, mem_per_cpu=model_memory),
         ),
     )
     runtime = longship.compile().as_dict()["runtime"]
@@ -309,11 +312,12 @@ def test_native_programmes_do_not_reserve_model_resources() -> None:
     longship = fno.Longship(
         case=fno.OpenFOAM.Case(case_dir="case", run_dir="runs"),
         transforms=(transform,),
-        scheduler=fno.Slurm(
+        scheduler=fno.Scheduler(
+            type="slurm",
             account="project_example",
             partition="small",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(nodes=1, ntasks=1),
+            openfoam=fno.Scheduler.OpenFOAM(nodes=1, ntasks=1),
         ),
     )
 
@@ -330,7 +334,7 @@ def test_native_programmes_do_not_reserve_model_resources() -> None:
     not native_available(), reason="nanobind extension is not installed"
 )
 def test_model_gres_is_reserved_and_assigned_to_the_host_step() -> None:
-    case = fno.openfoam.Case(
+    case = fno.OpenFOAM.Case(
         case_dir="case",
         run_dir="workspace",
         of_cmd="openfoam/2512",
@@ -338,19 +342,20 @@ def test_model_gres_is_reserved_and_assigned_to_the_host_step() -> None:
     )
     closure = fno.Closure(
         name="nutFjord",
-        artifact="model.fnom",
-        inputs={"U": fno.field("U")},
-        outputs={"nut": fno.field("nut")},
+        operator=fno.Operator.model("model.fnom"),
+        inputs={"U": fno.Field("U")},
+        outputs={"nut": fno.Field("nut")},
     )
     longship = fno.Longship(
         case=case,
         closures=(closure,),
-        scheduler=fno.Slurm(
+        scheduler=fno.Scheduler(
+            type="slurm",
             account="project_example",
             partition="gputest",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(nodes=1, ntasks=1),
-            model=fno.Slurm.model(
+            openfoam=fno.Scheduler.OpenFOAM(nodes=1, ntasks=1),
+            model=fno.Scheduler.Model(
                 cpus_per_task=1,
                 gres_model="gh200",
                 gres_count=1,
@@ -382,7 +387,7 @@ def test_model_gres_is_reserved_and_assigned_to_the_host_step() -> None:
     not native_available(), reason="nanobind extension is not installed"
 )
 def test_multi_node_batch_waits_for_every_attached_host() -> None:
-    case = fno.openfoam.Case(
+    case = fno.OpenFOAM.Case(
         case_dir="case",
         run_dir="workspace",
         of_cmd="openfoam/2512",
@@ -390,24 +395,25 @@ def test_multi_node_batch_waits_for_every_attached_host() -> None:
     )
     closure = fno.Closure(
         name="nutFjord",
-        artifact="model.fnom",
-        inputs={"U": fno.field("U")},
-        outputs={"nut": fno.field("nut")},
+        operator=fno.Operator.model("model.fnom"),
+        inputs={"U": fno.Field("U")},
+        outputs={"nut": fno.Field("nut")},
     )
     longship = fno.Longship(
         case=case,
         closures=(closure,),
-        scheduler=fno.Slurm(
+        scheduler=fno.Scheduler(
+            type="slurm",
             account="project_example",
             partition="small",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(
+            openfoam=fno.Scheduler.OpenFOAM(
                 nodes=2,
                 ntasks=16,
                 cpus_per_task=1,
                 mem_per_cpu="2G",
             ),
-            model=fno.Slurm.model(cpus_per_task=2, mem_per_cpu="1G"),
+            model=fno.Scheduler.Model(cpus_per_task=2, mem_per_cpu="1G"),
         ),
     )
     runtime = longship.compile().as_dict()["runtime"]

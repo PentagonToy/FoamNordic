@@ -95,8 +95,4 @@ struct RunePrefix {
     std::span<const std::byte> bytes,
     std::uint16_t dimensions);
 
-[[nodiscard]] std::vector<std::byte> encode_tensor(const TensorView& tensor);
-
-[[nodiscard]] Tensor decode_tensor(std::span<const std::byte> frame);
-
 }  // namespace foamnordic::fjord

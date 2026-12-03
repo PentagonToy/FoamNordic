@@ -24,23 +24,19 @@ Three guides show the main execution paths with copyable original notebook code:
 | [Field exchange](https://pentagontoy.github.io/FoamNordic/foamnordic/examples/field-exchange/) | Slurm | Transform velocity and observe fields during execution |
 | [Smagorinsky closure](https://pentagontoy.github.io/FoamNordic/foamnordic/examples/smagorinsky-closure/) | Slurm | Couple a native symbolic closure through the LES adapter |
 
-Examples expose case, closure, observation and scheduler choices while omitting redundant defaults. `longship.launch(verbose=None)` inherits the workload verbosity; advanced launch options remain documented in the [execution reference](../docs/api/run-control.md). Figure styling uses Hedgehogs helpers on Matplotlib axes.
+Examples expose case, closure, observation and scheduler choices. `longship.launch()` inherits the workload verbosity. See the [execution reference](../docs/api/run-control.md) for additional options.
 
-Each guide states environment requirements and expected outcomes. Cluster account, partition and resource settings must match the local scheduler. The catalogue below retains the other domain-specific and learned examples.
+Each guide states environment requirements and expected outcomes. Cluster account, partition and resource settings must match the local scheduler. In Slurm examples, `Scheduler.OpenFOAM.ntasks` sets the MPI rank count and each rank can connect to every resident closure on its node. `Scheduler.Model.cpus_per_task` sets one shared ModelHost CPU budget per solver node. Slurm divides it evenly across resident programmes by default. Use `Scheduler.Model(threads={...})` for named overrides. Workloads evaluated entirely in OpenFOAM use the solver resources alone. See the [four-rank, two-model example](../docs/api/run-control.md#sharing-cpus-across-models). The catalogue below retains the other domain-specific and learned examples.
 
 ## Run a tutorial
 
 Notebook examples locate the FoamNordic checkout from `Path.cwd()`. Start Jupyter anywhere inside the repository; repository-based notebooks read their cases from `tutorials/openfoam_tutorials/` and write generated models and runs below `tutorials/foamnordic_tutorials/`.
 
-The `esi_` notebooks use the bundled OpenCFD cases. The `foundation_` notebooks use Foundation 14 and copy their cases from `$FOAM_TUTORIALS` into `output/`. Activate Foundation 14 before starting their notebook kernel. Use FoamNordic 1.0.13 or later with the [integration built for that runtime](../docs/installation.md#2-activate-openfoam-and-build).
+The `esi_` notebooks use the bundled OpenCFD cases. The `foundation_` notebooks use Foundation 14 and copy their cases from `$FOAM_TUTORIALS` into `output/`. Activate Foundation 14 before starting their notebook kernel. Use the FoamNordic version from this checkout with the [integration built for that runtime](../docs/installation.md#2-activate-openfoam-and-build).
 
 Activate the Python environment and load OpenFOAM before running a notebook. Install `gdown` for the learned-closure tutorials that retrieve the prepared dataset from Google Drive. For an installation built from source, run `foamnordic build` once for the active OpenFOAM ABI. Examples that generate a mesh use `blockMesh` through `case.initialize(...)`; generated meshes, time directories, processor directories, logs, models and run output are intentionally excluded from Git.
 
-The field exchange, Extra Trees and Equinox tutorials use the Hedgehogs 0.1 plotting API. If your notebook environment still has Hedgehogs 0.0.x, install the 0.1.0 source revision in that environment.
-
-```console
-python -m pip install "hedgehogs @ git+https://github.com/PentagonToy/Hedgehogs.git@654b424d4d34d3a0df4d9498eff6cc0d416c6eff"
-```
+The notebook figures use [Hedgehogs 0.1.1 or later](https://pypi.org/project/hedgehogs/0.1.1/), installed with this checkout of FoamNordic. Install the checkout in the same Python environment as the Jupyter kernel.
 
 ## Notebook catalogue
 

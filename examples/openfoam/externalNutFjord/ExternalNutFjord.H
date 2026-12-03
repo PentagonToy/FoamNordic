@@ -14,9 +14,7 @@
 #define Foam_LESModels_externalNutFjord_H
 
 #include "LESeddyViscosity.H"
-#include "closureHook.H"
-
-#include <memory>
+#include "foamnordic/openfoam/solverHook.H"
 
 namespace Foam
 {
@@ -28,7 +26,7 @@ class externalNutFjord final : public LESeddyViscosity<BasicTurbulenceModel>
 {
     // Private Data
 
-    std::unique_ptr<foamNordic::ClosureHook> closure_;
+    foamNordic::SolverHook closure_;
 
 
     // Private Member Functions

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from foamnordic.execution.observe import ObservationStream
@@ -104,6 +105,42 @@ def test_progress_requires_a_boolean(mocker) -> None:
             poll_interval=0.1,
             progress="yes",
         )
+
+
+def test_rank_observations_drop_incomplete_groups_and_merge_selected_reductions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "observations"
+    output.mkdir()
+
+    def append(rank: int, exchanges: range, count: int, mean: float) -> None:
+        with (output / f"observations.{rank}.jsonl").open("a") as stream:
+            for index in exchanges:
+                record = {
+                    "exchange_index": index,
+                    "time": index,
+                    "summary": {"p": {"count": count, "mean": mean}},
+                }
+                stream.write(json.dumps(record) + "\n")
+
+    run = SimpleNamespace(_work_dir=tmp_path, status=RunStatus.RUNNING)
+    cap = ObservationStream._MAX_PENDING_EXCHANGES
+    append(0, range(1, cap + 3), 2, 1.0)
+
+    def finish(_poll_interval: float) -> None:
+        append(1, range(1, cap + 2), 3, 6.0)
+        run.status = RunStatus.SUCCEEDED
+
+    monkeypatch.setattr(time, "sleep", finish)
+    stream = ObservationStream(
+        run, output / "observations.jsonl", poll_interval=0.1, expected_sources=2
+    )
+    records = list(stream)
+    assert [record.exchange_index for record in records] == list(range(3, cap + 2))
+    assert stream.dropped_exchanges == 3
+    summary = records[0].summary["p"]
+    assert (summary.count, summary.mean) == (5, 4.0)
+    assert (summary.minimum, summary.maximum, summary.l2) == (None, None, None)
 
 
 def packaged_longship_available() -> bool:
@@ -409,7 +446,7 @@ def test_detach_preserves_a_run_during_orderly_shutdown() -> None:
             host_script='touch "$1"; exec sleep 30',
             solver_script="exec sleep 30",
         )
-        assert run.detach() is run
+        assert run.detach() is None
         run._shutdown_owned_process()
         assert run.status == RunStatus.RUNNING
         run.stop(force=True, timeout=3)
@@ -532,7 +569,8 @@ def test_stop_force_requires_boolean() -> None:
 @pytest.mark.skipif(
     not packaged_longship_available(), reason="Longship executable is not installed"
 )
-def test_result_summary_supports_compact_and_expanded_aliases() -> None:
+def test_run_and_result_summary_show_once_and_support_style_aliases(mocker) -> None:
+    display = mocker.patch("foamnordic.execution.run.RunSummary.display", autospec=True)
     with tempfile.TemporaryDirectory() as directory:
         run, _ = launch(
             directory,
@@ -540,8 +578,15 @@ def test_result_summary_supports_compact_and_expanded_aliases() -> None:
             solver_script="exit 0",
         )
         result = run.stop(timeout=3)
+        assert run.summary(display=False).style == "compact"
         assert result.summary("short", display=False).style == "compact"
         assert result.summary("long", display=False).style == "expanded"
+        display.assert_not_called()
+        assert run.summary() is None
+        display.assert_called_once()
+        display.reset_mock()
+        assert result.summary() is None
+        display.assert_called_once()
         with pytest.raises(ValueError, match="summary style"):
             result.summary("wide", display=False)
 

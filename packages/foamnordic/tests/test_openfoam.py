@@ -47,7 +47,7 @@ def test_initialize_declares_isolated_mesh_preparation() -> None:
 
     returned = case.initialize(ranks=8, mesh="blockMesh", validate_mesh=True)
 
-    assert returned is case
+    assert returned is None
     assert case.ranks == 8
     assert case.to_plan()["initialization"] == {
         "mesh": "blockMesh",
@@ -105,11 +105,38 @@ def test_native_directive_uses_declared_toolchain_expansion() -> None:
         assert "2" in str(value)
 
 
+def test_layout_reads_field_metadata_without_decoding_internal_array(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bindnordic.openfoam import field
+
+    case_dir = tmp_path / "case"
+    (case_dir / "0").mkdir(parents=True)
+    (case_dir / "0/U").write_text(
+        field_text(internal="nonuniform List<vector> 2 ((1 0 0) (2 0 0))"),
+        encoding="utf-8",
+    )
+    case = fno.OpenFOAM.Case(case_dir=case_dir, run_dir=tmp_path / "workspace")
+
+    def reject_array_decode(*args, **kwargs):
+        raise AssertionError("an initial field array was decoded")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(field.np, "fromstring", reject_array_decode)
+        metadata = case._get_field("U", layout_only=True)
+        assert metadata.field_class == "volVectorField"
+        assert metadata.boundary_names == ("movingWall", "fixedWalls")
+    assert case.field("U").internal_value.tolist() == [[1, 0, 0], [2, 0, 0]]
+
+
 def test_grouped_namespace_naming_is_canonical_and_compatible() -> None:
     assert fno.OpenFOAM is fno.openfoam
     assert fno.Export is fno.export
     assert fno.Models is fno.models
     assert fno.Runtime is fno.runtime
+    assert not hasattr(fno, "Attached")
+    assert not hasattr(fno.Runtime, "Attached")
+    assert fno.field("U") == fno.Field("U")
     assert "Case" in dir(fno.OpenFOAM)
     assert "setup" in dir(fno.OpenFOAM)
     assert "Toolchain" not in dir(fno.OpenFOAM)
@@ -118,6 +145,28 @@ def test_grouped_namespace_naming_is_canonical_and_compatible() -> None:
     assert "Result" not in dir(fno)
     assert "Result" in dir(fno.Runtime)
     assert "CompiledPlan" in dir(fno.Runtime)
+
+
+def test_closure_accepts_the_legacy_artifact_keyword() -> None:
+    closure = fno.Closure(
+        name="model",
+        artifact="model.fnom",
+        inputs={"x": fno.Field("U")},
+        outputs={"y": fno.Field("p")},
+    )
+    assert closure.operator == fno.Operator.model("model.fnom")
+
+
+def test_run_directory_cannot_resolve_inside_source_case(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(source, target_is_directory=True)
+    for path in (source, source / "output", alias / "output"):
+        with pytest.raises(ValueError, match="run_dir must be outside case_dir"):
+            fno.OpenFOAM.Case(case_dir=source, run_dir=path)
+    case = fno.OpenFOAM.Case(case_dir=source, run_dir=tmp_path / "output")
+    assert case.run_dir == tmp_path / "output"
 
 
 @pytest.mark.parametrize(
@@ -148,10 +197,9 @@ def test_module_shorthand_is_lowered_to_internal_environment(
         case_dir="case",
         run_dir="runs",
         of_cmd=of_cmd,
-        shell="zsh",
     )
     assert case.of_cmd == of_cmd
-    assert case.shell == "zsh"
+    assert case.shell == "bash"
     assert case._toolchain.command == expected
     assert not case._toolchain.wrapper
 

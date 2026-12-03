@@ -6,13 +6,13 @@ The [Nordic documentation site](https://pentagontoy.github.io/FoamNordic/) separ
 
 FoamNordic and StackNordic pages come from their respective repositories. The publication workflow checks out the StackNordic commit in `tools/docs/stacknordic.ref`. Edit each project's original documents. Shared pages live in `docs/home.md` and `docs/workflows/`.
 
-For a local build, set the StackNordic checkout explicitly or place it beside FoamNordic. Use the documentation environment with `requirements-docs.txt` installed. Zensical renders the site; MkDocs core remains pinned only for the existing source/file adapter:
+Use the environment with `requirements-docs.txt` installed. Zensical renders the site, and MkDocs supplies the source adapter. Set `STACKNORDIC_DOCS_ROOT` if the checkout is outside the directory containing FoamNordic.
 
 ```console
 STACKNORDIC_DOCS_ROOT=/path/to/StackNordic python tools/docs/build.py --workspace /path/to/output/work --site-dir /path/to/output/site
 ```
 
-The build stages Markdown and SVG assets before invoking Zensical. It records the two checked-out commits and uses those revisions for repository links. Local previews include edits from the working trees. Repeated builds replace marked generated output.
+Local previews include edits from both working trees. Source links reference each checkout's current commit. Repeated builds replace marked generated output.
 
 ## Publication
 
@@ -29,7 +29,7 @@ Keep the project URLs stable: [FoamNordic](https://pentagontoy.github.io/FoamNor
 
 ## Notebook examples
 
-Selected notebook cells are imported as copyable code during the documentation build without execution. Edit the original notebook to update its page. The basic-run, field-exchange and closure pages publish code only, without historical machine logs. Saved outputs are previews, not new validation results. The generated pages use the current notebook source, including its concise workload declarations and Hedgehogs figure helpers. Keep common options in examples and describe advanced execution settings in the API reference.
+The build copies code from selected notebook cells without executing them. Update the original notebook to change its example page. Keep common options in examples and advanced settings in the API reference. Record validation runs separately from saved notebook output.
 
 ## Portable Markdown
 

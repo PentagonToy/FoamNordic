@@ -1,5 +1,8 @@
+FOAMNORDIC_SDK ?= $(shell foamnordic dir --runtime)
+include $(FOAMNORDIC_SDK)/share/foamnordic/Sdk.mk
+
 EXE_INC = \
-    -std=c++20 \
+    $(FOAMNORDIC_INC) \
     -Wno-overloaded-virtual \
     -I$(LIB_SRC)/finiteVolume/lnInclude \
     -I$(LIB_SRC)/meshTools/lnInclude \
@@ -9,13 +12,10 @@ EXE_INC = \
     -I$(LIB_SRC)/TurbulenceModels/incompressible/lnInclude \
     -I$(LIB_SRC)/TurbulenceModels/compressible/lnInclude \
     -I$(LIB_SRC)/thermophysicalModels/basic/lnInclude \
-    -I$(LIB_SRC)/thermophysicalModels/specie/lnInclude \
-    -I$(shell foamnordic dir --include) \
-    -I$(shell foamnordic dir --include)/foamnordic/openfoam \
-    -I$(shell foamnordic dir --include)/foamnordic/openfoam/operations
+    -I$(LIB_SRC)/thermophysicalModels/specie/lnInclude
 
 LIB_LIBS = \
-    $(shell foamnordic dir --openfoam-library) \
+    $(FOAMNORDIC_LIBS) \
     -lfiniteVolume \
     -lmeshTools \
     -lturbulenceModels \

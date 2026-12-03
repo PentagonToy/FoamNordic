@@ -1,0 +1,17 @@
+FOAMNORDIC_SDK ?= $(shell foamnordic dir --runtime)
+include $(FOAMNORDIC_SDK)/share/foamnordic/Sdk.mk
+
+EXE_INC = \
+    $(FOAMNORDIC_INC) \
+    -I$(LIB_SRC)/finiteVolume/lnInclude \
+    -I$(LIB_SRC)/meshTools/lnInclude
+
+EXE_LIBS = \
+    $(FOAMNORDIC_LIBS) \
+    -lfiniteVolume \
+    -lmeshTools
+
+ifneq (,$(wildcard $(LIB_SRC)/polyTopoChange/lnInclude))
+EXE_INC += -I$(LIB_SRC)/polyTopoChange/lnInclude
+EXE_LIBS += -lpolyTopoChange
+endif

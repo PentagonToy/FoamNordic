@@ -21,11 +21,11 @@ Each context owns a reusable Smedja workspace. Immutable field layouts are compi
 
 Backends declare whether they can evaluate concurrent requests. ModelHost admits one request at a time for a serial backend. The shared CPU reservation covers the backend call. The request keeps its memory reservation through output scaling and unpacking.
 
-Threadless table lookups can use several CPUs by serving independent rank requests. Backends that manage their own compute threads reserve the node-local inference budget during evaluation.
+Threadless table lookups can use several CPUs by serving independent rank requests. Backends that manage their own compute threads reserve their configured share of the node-local inference budget during evaluation.
 
 | Capability | Declared meaning |
 | --- | --- |
-| Compute-thread ownership | Backend reserves the node-local execution budget for one evaluation |
+| Compute-thread ownership | Backend reserves its configured thread limit from the shared node budget for one evaluation |
 | Concurrent evaluation | Independent requests may execute safely at the same time |
 | Input and output memory | `host`, `pinned_host`, `device` or `unified` |
 | Completion | Synchronous return or event-based completion |

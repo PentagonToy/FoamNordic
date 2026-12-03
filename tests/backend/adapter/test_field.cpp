@@ -192,7 +192,7 @@ void test_observation_stream_is_separate_from_closure_transport() {
             0.25,
             {
                 {"U", {-2.0, 5.0, 1.5, 18}},
-                {"p", {-1.0, 2.0, 0.25, 6}},
+                {"p", {-1.0, 2.0, 0.25, 6}, foamnordic::adapter::reduce_mean},
             },
             0.04,
             0.006,
@@ -209,6 +209,7 @@ void test_observation_stream_is_separate_from_closure_transport() {
             && received->fields[0].values.maximum == 5.0
             && received->fields[0].values.mean == 1.5
             && received->fields[0].values.count == 18
+            && received->fields[1].reductions == foamnordic::adapter::reduce_mean
             && received->model_wait == 0.04
             && received->evaluate == 0.006,
         "Observation stream changed native summary metadata.");
@@ -228,7 +229,7 @@ void test_native_observation_jsonl_writer() {
         writer.try_publish({
             7,
             0.125,
-            {{"nut", {-0.5, 2.0, 0.75, 16}}},
+            {{"nut", {-0.5, 2.0, 0.75, 16}, foamnordic::adapter::reduce_mean}},
             0.02,
             0.003,
         }),
@@ -241,10 +242,8 @@ void test_native_observation_jsonl_writer() {
         std::istreambuf_iterator<char>());
     require(
         line.find("\"exchange_index\":7") != std::string::npos
-            && line.find("\"nut\":{\"minimum\":-0.5")
+            && line.find("\"nut\":{\"count\":16,\"mean\":0.75}")
                    != std::string::npos
-            && line.find("\"count\":16") != std::string::npos
-            && line.find("\"l2\":") != std::string::npos
             && line.find("\"model_wait\":0.02") != std::string::npos,
         "Native JSONL writer changed observation metadata.");
     std::filesystem::remove(path);

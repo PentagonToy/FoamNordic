@@ -130,29 +130,31 @@ def main() -> int:
     output.mkdir(parents=True, exist_ok=True)
     source = stage_case(options.case.expanduser().resolve(), output, options.end_time)
 
-    baseline_openfoam = fno.Slurm.openfoam(
+    baseline_openfoam = fno.Scheduler.OpenFOAM(
         nodes=2,
         ntasks=2,
         cpus_per_task=2,
     )
-    coupled_openfoam = fno.Slurm.openfoam(
+    coupled_openfoam = fno.Scheduler.OpenFOAM(
         nodes=2,
         ntasks=2,
         cpus_per_task=1,
         mem_per_cpu="2G",
     )
-    baseline_scheduler = fno.Slurm(
+    baseline_scheduler = fno.Scheduler(
+        type="slurm",
         account=options.account,
         partition=options.partition,
         time=options.time,
         openfoam=baseline_openfoam,
     )
-    coupled_scheduler = fno.Slurm(
+    coupled_scheduler = fno.Scheduler(
+        type="slurm",
         account=options.account,
         partition=options.partition,
         time=options.time,
         openfoam=coupled_openfoam,
-        model=fno.Slurm.model(cpus_per_task=1, mem_per_cpu="1G"),
+        model=fno.Scheduler.Model(cpus_per_task=1, mem_per_cpu="1G"),
     )
 
     baseline_case = make_case("multiNodeBaseline", source, output, options.openfoam)

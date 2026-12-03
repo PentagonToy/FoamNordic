@@ -87,25 +87,46 @@ def test_decomposed_fields_concatenate_in_processor_order() -> None:
         np.testing.assert_allclose(post.field("p"), [1.0, 2.0, 3.0])
 
 
-def test_statistics_reduce_vector_cells_and_verbose_uses_presenter(mocker) -> None:
-    _mock_patch_1 = mocker.patch(
-        "foamnordic.postprocess.case.read_case_field",
-        return_value=np.asarray([[3.0, 4.0, 0.0], [0.0, 0.0, 0.0]]),
-    )
+def test_statistics_reduce_reconstructed_vector_cells_and_use_presenter(tmp_path, mocker) -> None:
     display = mocker.patch("foamnordic.postprocess.case.display_statistics")
-    try:
-        with (
-            tempfile.TemporaryDirectory() as directory,
-        ):
-            root = Path(directory)
-            _scalar(root, "1", "U", [0.0])
-            statistics = Case(root).statistics("U", verbose=True)
-            assert statistics["min"] == 0.0
-            assert statistics["max"] == 5.0
-            display.assert_called_once()
-    finally:
-        mocker.stop(display)
-        mocker.stop(_mock_patch_1)
+    directory = tmp_path / "1"
+    directory.mkdir()
+    (directory / "U").write_text(
+        "FoamFile { format ascii; class volVectorField; object U; }\n"
+        "internalField nonuniform List<vector> 2 ((3 4 0) (0 0 0));\n",
+        encoding="utf-8",
+    )
+    post = Case(tmp_path)
+    statistics = post.statistics("U")
+    assert statistics["min"] == 0.0
+    assert statistics["max"] == 5.0
+    display.assert_not_called()
+    assert post.statistics("U", verbose=True) is None
+    display.assert_called_once()
+
+
+def test_statistics_merge_uniform_and_unequal_decomposed_shards(tmp_path) -> None:
+    processor0 = tmp_path / "processor0"
+    values = [1.0e12 - 1, 1.0e12 + 3]
+    _scalar(processor0, "1", "p", values)
+    processor1 = tmp_path / "processor1"
+    _mesh(processor1, cells=6)
+    (processor1 / "1").mkdir()
+    (processor1 / "1/p").write_text(
+        "FoamFile { format ascii; class volScalarField; object p; }\n"
+        "internalField uniform 1000000000006;\n",
+        encoding="utf-8",
+    )
+    result = Case(tmp_path)
+    expected = result.field("p")
+    metrics = result.statistics("p")
+    assert metrics == pytest.approx({
+        "min": np.min(expected),
+        "max": np.max(expected),
+        "mean": np.mean(expected),
+        "std": np.std(expected),
+        "rms": np.sqrt(np.mean(expected**2)),
+    })
 
 
 def test_statistics_discovers_each_time_directory_once(tmp_path, monkeypatch):
@@ -129,7 +150,8 @@ def test_statistics_discovers_each_time_directory_once(tmp_path, monkeypatch):
     assert visited == [tmp_path, tmp_path / "processor0", tmp_path / "processor1"]
 
 
-def test_strict_case_comparison_returns_physical_metrics() -> None:
+def test_strict_case_comparison_returns_physical_metrics(mocker) -> None:
+    display = mocker.patch("foamnordic.postprocess.comparison._display")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         reference = root / "reference"
@@ -148,6 +170,9 @@ def test_strict_case_comparison_returns_physical_metrics() -> None:
         assert round(abs(metrics["rmse"] - np.sqrt(2.0 / 3.0)), 7) == 0
         assert metrics["max_abs"] == 1.0
         assert round(abs(metrics["relative_l2"] - np.sqrt(2.0 / 14.0)), 7) == 0
+        display.assert_not_called()
+        assert compare(reference, candidate, fields="p", verbose=True) is None
+        display.assert_called_once()
 
 
 def test_public_namespace_is_compact() -> None:
@@ -233,6 +258,41 @@ def test_strict_comparison_inherits_mesh_objects_and_ignores_future_updates(tmp_
             mesh.mkdir(parents=True)
             (mesh / "points").write_text(token)
     assert compare(*cases, fields="p", physical_time=1)["p"]["mae"] == 0
+
+
+def test_strict_comparison_reduces_scalar_and_vector_shards(tmp_path, monkeypatch):
+    cases = [tmp_path / "reference", tmp_path / "candidate"]
+    for offset, case in enumerate(cases):
+        for rank, samples in enumerate(([1.0, 3.0], [8.0])):
+            processor = case / f"processor{rank}"
+            _mesh(processor, cells=len(samples))
+            (processor / "constant/polyMesh/cellProcAddressing").write_text(str(rank))
+            _scalar(processor, "1", "p", [value + offset for value in samples])
+            vector_values = " ".join(f"({value + offset} {value - offset} 0)" for value in samples)
+            (processor / "1/U").write_text(
+                "FoamFile { format ascii; class volVectorField; object U; }\n"
+                f"internalField nonuniform List<vector> {len(samples)} ({vector_values});\n",
+                encoding="utf-8",
+            )
+    expected = compare(*cases, fields=("p", "U"), mesh="shape")
+
+    def reject_full_read(*args):
+        pytest.fail("strict comparison concatenated the shards")
+
+    monkeypatch.setattr("foamnordic.postprocess.comparison.read_case_field", reject_full_read)
+    result = compare(*cases, fields=("p", "U"), mesh="strict")
+    for name in expected:
+        assert result[name] == pytest.approx(expected[name])
+
+
+def test_shape_comparison_allows_different_processor_sizes(tmp_path):
+    reference = tmp_path / "reference"
+    candidate = tmp_path / "candidate"
+    _scalar(reference / "processor0", "1", "p", [1.0, 3.0])
+    _scalar(reference / "processor1", "1", "p", [8.0])
+    _scalar(candidate / "processor0", "1", "p", [1.0])
+    _scalar(candidate / "processor1", "1", "p", [3.0, 8.0])
+    assert compare(reference, candidate, fields="p", mesh="shape")["p"]["mae"] == 0
 
 
 def test_strict_comparison_checks_layout_of_the_actual_field(tmp_path):

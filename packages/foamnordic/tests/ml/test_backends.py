@@ -197,59 +197,14 @@ def test_sklearn_extra_trees_compiled_round_trip(mocker) -> None:
             )
         finally:
             mocker.stop(_mock_patch_2)
-        actual = second(
-            memoryview(np.ascontiguousarray(features)),
-            len(features),
-            features.shape[1],
-            "float64",
-            0,
-            0.0,
-        )
         assert not first.bindnordic_cache_hit
-        assert second.bindnordic_cache_hit
+    assert second.bindnordic_cache_hit
+    for batch in (features, np.ascontiguousarray(rng.normal(size=(32768, 4)))):
+        actual = second(
+            memoryview(batch), len(batch), batch.shape[1], "float64", 0, 0.0
+        )
         np.testing.assert_allclose(
-            actual[:, 0], model.predict(features), rtol=1.0e-14, atol=1.0e-14
-        )
-
-
-@pytest.mark.skipif(
-    not native_available(), reason="nanobind extension is not installed"
-)
-def test_sklearn_extra_trees_compiled_large_batch(mocker) -> None:
-    from bindnordic.models.runtime import compiled_evaluator
-    from sklearn.ensemble import ExtraTreesRegressor
-
-    rng = np.random.default_rng(43)
-    training = rng.normal(size=(512, 4))
-    targets = np.sin(training[:, 0]) + 0.25 * training[:, 1]
-    model = ExtraTreesRegressor(n_estimators=8, max_depth=8, random_state=43).fit(
-        training, targets
-    )
-    features = np.ascontiguousarray(rng.normal(size=(32768, 4)))
-
-    with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
-        artifact = fno.export.sklearn(
-            model,
-            path=root / "trees.fnom",
-            inputs={"features": fno.Tensor.vector(components=4)},
-            outputs={"prediction": fno.Tensor.scalar()},
-        )
-        _mock_patch_3 = mocker.patch.dict(
-            "os.environ", {"BINDNORDIC_COMPILED_CACHE": str(root / "cache")}
-        )
-        try:
-            evaluator = compiled_evaluator(
-                BytesIO(fno._native.read_model_payload(str(artifact))),
-                (("prediction", 1),),
-                "float64",
-                threads=2,
-            )
-        finally:
-            mocker.stop(_mock_patch_3)
-        actual = evaluator(memoryview(features), len(features), 4, "float64", 0, 0.0)
-        np.testing.assert_allclose(
-            actual[:, 0], model.predict(features), rtol=1.0e-14, atol=1.0e-14
+            actual[:, 0], model.predict(batch), rtol=1.0e-14, atol=1.0e-14
         )
 
 

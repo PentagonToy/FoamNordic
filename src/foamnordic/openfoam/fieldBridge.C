@@ -356,6 +356,54 @@ inputFieldView(
     );
 }
 
+template<class FieldType>
+foamnordic::fjord::TensorView
+inputFieldView(const FieldType& field, const word& patch)
+{
+    using Value = typename FieldType::value_type;
+    if (patch.empty())
+    {
+        return makeInputView<Value>(
+            field.name(), field.primitiveField(), 0, 0.0
+        );
+    }
+    const auto index = patchIndex(field.mesh(), patch);
+    return makeInputView<Value>(
+        field.name(), field.boundaryField()[index], 0, 0.0
+    );
+}
+
+template<class FieldType>
+foamnordic::fjord::MutableTensorView
+outputFieldView(FieldType& field, const word& patch)
+{
+    using Value = typename FieldType::value_type;
+    if (patch.empty())
+    {
+        return makeOutputView<Value>(
+            field.name(), field.primitiveFieldRef(), 0, 0.0
+        );
+    }
+    const auto index = patchIndex(field.mesh(), patch);
+    return makeOutputView<Value>(
+        field.name(), field.boundaryFieldRef()[index], 0, 0.0
+    );
+}
+
+#define FOAMNORDIC_INSTANTIATE_VIEWS(FieldType)                                \
+    template foamnordic::fjord::TensorView                                    \
+    inputFieldView(const FieldType&, const word&);                            \
+    template foamnordic::fjord::MutableTensorView                             \
+    outputFieldView(FieldType&, const word&);
+
+FOAMNORDIC_INSTANTIATE_VIEWS(volScalarField)
+FOAMNORDIC_INSTANTIATE_VIEWS(volVectorField)
+FOAMNORDIC_INSTANTIATE_VIEWS(volSphericalTensorField)
+FOAMNORDIC_INSTANTIATE_VIEWS(volSymmTensorField)
+FOAMNORDIC_INSTANTIATE_VIEWS(volTensorField)
+
+#undef FOAMNORDIC_INSTANTIATE_VIEWS
+
 foamnordic::fjord::MutableTensorView
 outputFieldView(
     const fvMesh& mesh,

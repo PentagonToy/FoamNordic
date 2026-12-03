@@ -15,9 +15,9 @@ Run an OpenFOAM case, inspect its fields, or couple a model to the solver from P
 | --- | --- |
 | OpenCFD v2512 | Linux, Apple Silicon |
 | OpenCFD v2606 | Apple Silicon |
-| Foundation 14 | Linux, Apple Silicon (build and loading) |
+| Foundation 14 | Linux, Apple Silicon |
 
-FoamNordic 1.0.13 introduced experimental Foundation 14 support. The [Foundation notebooks](tutorials/README.md#notebook-catalogue) cover airFoil2D and channel395 on Linux.
+The [Foundation 14 notebooks](tutorials/README.md#notebook-catalogue) cover airFoil2D and channel395 on Linux.
 
 ## Install
 

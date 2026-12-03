@@ -16,7 +16,6 @@ license-files = ["LICENSE"]
 authors = [{ name = "Hanseul Kang", email = "hanseul.kang@aalto.fi" }]
 keywords = ["OpenFOAM", "CFD", "HPC", "machine learning", "scientific computing"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Science/Research",
     "Operating System :: MacOS :: MacOS X",
@@ -32,7 +31,7 @@ dependencies = [
     "cloudpickle>=3,<4",
     "joblib>=1.4,<2",
     "numpy>=1.26,<3",
-    "hedgehogs>=0.0.5",
+    "hedgehogs>=0.1.1",
     "pyyaml>=6,<7",
 ]
 

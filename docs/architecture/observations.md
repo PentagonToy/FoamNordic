@@ -40,7 +40,7 @@ Rune and shared memory retain only the bounded slots required for an active atom
 
 ### Observation retention
 
-Compact summaries use a bounded ring. `Observe` exposes only the solver-friendly `interval`; a slow consumer cannot delay a Closure or Transform.
+Compact summaries use a bounded ring. `Observe` declares the reductions computed for each field and the exchange `interval`. A slow consumer cannot delay a Closure or Transform.
 
 Useful policies are:
 
@@ -65,7 +65,7 @@ Before sending an observation across nodes, the node-local adapter reduces the r
 | `mean` | Count-weighted global arithmetic mean |
 | `l2` | Global Euclidean norm |
 
-MPI-wide summaries combine compact partial reductions and never gather complete rank arrays into the orchestrator. Spatial fields, patches, planes and surfaces remain explicit solver or postprocessing artefacts rather than observation records.
+MPI-wide summaries combine compact rank reductions. The notebook stream emits each exchange only when all ranks have reported, in increasing exchange order. It retains up to 64 incomplete exchanges, discards older incomplete exchanges when a later one is emitted, and discards any remaining incomplete exchanges after terminal drain. `stream.dropped_exchanges` counts the incomplete groups the reader discarded. Full spatial data remain in solver and postprocessing artefacts.
 
 ## Observation backpressure
 

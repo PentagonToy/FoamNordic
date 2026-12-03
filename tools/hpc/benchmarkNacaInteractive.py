@@ -116,7 +116,8 @@ def case(name: str, source: Path, output: Path, ranks: int) -> fno.OpenFOAM.Case
         application="pimpleFoam",
         ranks=ranks,
     )
-    return value.initialize(ranks=ranks, mesh="blockMesh", validate_mesh=True)
+    value.initialize(mesh="blockMesh", validate_mesh=True)
+    return value
 
 
 def solver_timing(path: Path) -> tuple[float, float]:

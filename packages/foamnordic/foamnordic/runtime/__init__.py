@@ -1,7 +1,7 @@
 """Workload declarations, lifecycle handles, observations, and results."""
 
 from ..core.plan import CompiledPlan
-from ..core.spec import Attached, Closure, Longship, Observe, Slurm
+from ..core.spec import Closure, Longship, Observe, Scheduler
 from ..execution.observe import (
     FieldSummary,
     ObservationRecord,
@@ -11,7 +11,6 @@ from ..execution.observe import (
 from ..execution.run import Result, ResultArtifacts, Run, RunStatus, RunSummary
 
 __all__ = [
-    "Attached",
     "Closure",
     "CompiledPlan",
     "FieldSummary",
@@ -25,7 +24,7 @@ __all__ = [
     "Run",
     "RunStatus",
     "RunSummary",
-    "Slurm",
+    "Scheduler",
 ]
 
 

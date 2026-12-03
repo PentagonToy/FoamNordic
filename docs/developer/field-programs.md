@@ -14,7 +14,9 @@ A field programme enters OpenFOAM as either a solver-owned `Closure` or a stage-
 | Transported LES state | Solver adapter | [`models/kEqnFjord/`](../../src/foamnordic/openfoam/models/kEqnFjord/) |
 | Reaction-rate call site | Solver adapter | [`models/progressRateFjord/`](../../src/foamnordic/openfoam/models/progressRateFjord/) |
 
-When adding an equation-level adapter, begin with the nearest existing model and preserve OpenFOAM ownership of equations and boundary correction. Use `ClosureHook` for the resident request and bind only adapter-owned derived values through `OperationFrame`. The [out-of-tree `externalNutFjord` example](../../examples/openfoam/externalNutFjord/README.md) is the supported reference for an adapter built against the installed SDK.
+When adding an equation-level adapter, begin with the nearest existing model and preserve OpenFOAM ownership of equations and boundary correction. Use the public `SolverHook` for an external solver. `ClosureHook` and `OperationFrame` provide the resident exchange and expression evaluation inside the SDK. The [out-of-tree `externalNutFjord` example](../../examples/openfoam/externalNutFjord/README.md) is the supported reference for an adapter built against the installed SDK.
+
+On the checked hook path, every MPI rank enters the hook and agrees that bindings are valid before starting the exchange. A binding failure on any rank stops the exchange on all ranks and leaves the fields available for a retry. Rank-wide acceptance of the resulting candidates precedes assignment to live fields. Boundary correction follows assignment, and the observation is published after boundary correction succeeds. If a boundary correction throws, the internal field assignment remains in place and the exchange emits no observation.
 
 ## Transform route
 

@@ -176,13 +176,21 @@ def _cell_count(field_path: Path) -> int:
     return int(match.group(1))
 
 
-def read_field_file(path: Path) -> np.ndarray:
+def read_field_samples(path: Path) -> tuple[np.ndarray, int]:
+    """Return stored samples and the repetition count of each sample."""
+
     field = read_openfoam_field(path)
     if not field.uniform:
-        return field.values
+        return field.values, 1
+    return field.values[np.newaxis, ...], _cell_count(path)
 
-    field_shape = (_cell_count(path), *field.values.shape)
-    return np.broadcast_to(field.values, field_shape).copy()
+
+def read_field_file(path: Path) -> np.ndarray:
+    samples, repeats = read_field_samples(path)
+    if repeats == 1:
+        return samples
+
+    return np.broadcast_to(samples, (repeats, *samples.shape[1:])).copy()
 
 
 def read_case_field(field_paths: tuple[Path, ...]) -> np.ndarray:

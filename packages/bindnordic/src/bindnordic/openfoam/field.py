@@ -14,6 +14,15 @@ class OpenFOAMDecodeError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class FoamFieldMetadata:
+    path: Path
+    name: str
+    field_class: str
+    dimensions: str | None
+    boundaries: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class FoamField:
     path: Path
     name: str
@@ -157,7 +166,7 @@ def _binary_region(
 
 
 def _binary_structure(
-    payload: bytes, arch: str | None
+    payload: bytes, arch: str | None, *, decode_values: bool
 ) -> tuple[bytes, np.ndarray | None]:
     """Extract the internal list while skipping binary lists and comments."""
 
@@ -178,7 +187,7 @@ def _binary_structure(
         )
         sections.append(payload[offset:data_start])
         offset = data_end
-        if match["internal"] is not None and values is None:
+        if decode_values and match["internal"] is not None and values is None:
             values = np.frombuffer(
                 payload, dtype=dtype, count=count * components, offset=data_start
             ).astype(dtype.newbyteorder("="), copy=True)
@@ -189,7 +198,7 @@ def _binary_structure(
     return b" ".join(sections), values
 
 
-def _ascii_list(payload: bytes) -> np.ndarray:
+def _ascii_list(payload: bytes, *, decode_values: bool) -> np.ndarray | None:
     match = _INTERNAL_LIST.search(payload)
     if match is None:
         raise OpenFOAMDecodeError("could not locate a supported internalField")
@@ -200,6 +209,8 @@ def _ascii_list(payload: bytes) -> np.ndarray:
     end = _ASCII_TERMINATOR.search(payload, start)
     if end is None:
         raise OpenFOAMDecodeError("ASCII internalField is unterminated")
+    if not decode_values:
+        return None
     raw = payload[start : end.start()]
     values = np.fromstring(raw.replace(b"(", b" ").replace(b")", b" "), sep=" ")
     if values.size != count * components:
@@ -208,11 +219,9 @@ def _ascii_list(payload: bytes) -> np.ndarray:
     return values if components == 1 else values.reshape(count, components)
 
 
-def read_field(path: str | Path, *, cell_count: int | None = None) -> FoamField:
-    """Read one ASCII or native-endian float OpenFOAM volume field."""
-
-    selected = Path(path).expanduser().resolve()
-    raw = selected.read_bytes()
+def _decode(
+    selected: Path, raw: bytes, *, decode_values: bool
+) -> tuple[FoamFieldMetadata, np.ndarray | None, bool]:
     header = _field_header(raw)
     field_class = _entry(header, b"class")
     name = _entry(header, b"object") or selected.name
@@ -221,28 +230,55 @@ def read_field(path: str | Path, *, cell_count: int | None = None) -> FoamField:
     format_name = _entry(header, b"format") or "ascii"
     binary = format_name == "binary"
     if binary:
-        clean, binary_values = _binary_structure(raw, _entry(header, b"arch"))
+        clean, binary_values = _binary_structure(
+            raw, _entry(header, b"arch"), decode_values=decode_values
+        )
     else:
         clean = _COMMENTS.sub(b" ", raw)
     values = _uniform_value(clean)
     uniform = values is not None
     if values is None:
-        values = binary_values if binary else _ascii_list(clean)
-        if values is None:
+        values = binary_values if binary else _ascii_list(clean, decode_values=decode_values)
+        if binary and values is None and (decode_values or not _INTERNAL_LIST.search(clean)):
             raise OpenFOAMDecodeError("could not locate a supported internalField")
-    elif cell_count is not None:
+    metadata = FoamFieldMetadata(
+        selected, name, field_class, _entry(clean, b"dimensions"), _boundary_names(clean)
+    )
+    return metadata, values, uniform
+
+
+def read_field_metadata(path: str | Path, *, raw: bytes | None = None) -> FoamFieldMetadata:
+    """Read the field layout without decoding a non-uniform internal array."""
+
+    selected = Path(path).expanduser().resolve()
+    metadata, _, _ = _decode(
+        selected, selected.read_bytes() if raw is None else raw, decode_values=False
+    )
+    return metadata
+
+
+def read_field(
+    path: str | Path, *, cell_count: int | None = None, raw: bytes | None = None
+) -> FoamField:
+    """Read one ASCII or native-endian float OpenFOAM volume field."""
+
+    selected = Path(path).expanduser().resolve()
+    metadata, values, uniform = _decode(
+        selected, selected.read_bytes() if raw is None else raw, decode_values=True
+    )
+    assert values is not None
+    if uniform and cell_count is not None:
         values = np.broadcast_to(values, (cell_count, values.size)).copy()
         if values.shape[1] == 1:
             values = values[:, 0]
-    elif values.size == 1:
+    elif uniform and values.size == 1:
         values = values[0]
-    dimensions = _entry(clean, b"dimensions")
     return FoamField(
         selected,
-        name,
-        field_class,
-        dimensions,
+        metadata.name,
+        metadata.field_class,
+        metadata.dimensions,
         np.asarray(values),
         uniform,
-        _boundary_names(clean),
+        metadata.boundaries,
     )

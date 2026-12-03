@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <utility>
 #include <vector>
 
 #include <unistd.h>
@@ -64,8 +65,7 @@ foamnordic::fjord::FjordListener listen(
 
 void run(
     const std::string& addressText,
-    const std::string& outputName,
-    const std::string& sourceName,
+    const std::vector<std::pair<std::string, std::string>>& outputSources,
     double scale,
     bool rejectExchange) {
     const auto address = foamnordic::fjord::FjordAddress::parse(addressText);
@@ -170,20 +170,27 @@ void run(
                 << std::endl;
             return;
         }
-        const auto output = std::find_if(
-            prepared.begin(), prepared.end(), [&](const auto& tensor) {
-                return tensor.name == sourceName;
-            });
-        if (output == prepared.end()) {
-            throw std::runtime_error(
-                "Echo source is not present among the input fields: "
-                + sourceName);
+        std::vector<foamnordic::fjord::Tensor> transformed;
+        transformed.reserve(outputSources.size());
+        for (const auto& [outputName, sourceName] : outputSources) {
+            const auto source = std::find_if(
+                prepared.begin(), prepared.end(), [&](const auto& tensor) {
+                    return tensor.name == sourceName;
+                });
+            if (source == prepared.end()) {
+                throw std::runtime_error(
+                    "Echo source is not present among the input fields: " + sourceName);
+            }
+            auto& output = transformed.emplace_back(*source);
+            output.name = outputName;
+            scale_tensor(output, scale);
         }
-        auto transformed = *output;
-        transformed.name = outputName;
-        scale_tensor(transformed, scale);
-        const auto view = transformed.view();
-        harbor.publish(*exchangeIndex, std::span(&view, 1));
+        std::vector<foamnordic::fjord::TensorView> views;
+        views.reserve(transformed.size());
+        for (const auto& output : transformed) {
+            views.push_back(output.view());
+        }
+        harbor.publish(*exchangeIndex, views);
         std::cout
             << "[FoamNordic] Same-time closure call " << *exchangeIndex
             << ": solver time " << *exchangeSolverTimeIndex
@@ -198,12 +205,14 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::cerr
             << "Usage: foamnordic_openfoam_echo <address> <output-field> "
-               "[scale] [--source <input-field>] [--reject]\n";
+               "[scale] [--source <input-field>] [--copy <output> <input>] [--reject]\n";
         return 2;
     }
     try {
         double scale = 1.0;
-        std::string sourceName(argv[2]);
+        std::vector<std::pair<std::string, std::string>> outputSources{
+            {argv[2], argv[2]},
+        };
         bool rejectExchange = false;
         int argument = 3;
         if (argument < argc
@@ -215,7 +224,10 @@ int main(int argc, char** argv) {
             if (option == "--reject") {
                 rejectExchange = true;
             } else if (option == "--source" && argument < argc) {
-                sourceName = argv[argument++];
+                outputSources.front().second = argv[argument++];
+            } else if (option == "--copy" && argument + 1 < argc) {
+                outputSources.emplace_back(argv[argument], argv[argument + 1]);
+                argument += 2;
             } else {
                 throw std::invalid_argument(
                     "Unknown or incomplete echo worker option: " + option);
@@ -224,7 +236,7 @@ int main(int argc, char** argv) {
         if (!std::isfinite(scale)) {
             throw std::invalid_argument("Echo scale must be finite.");
         }
-        run(argv[1], argv[2], sourceName, scale, rejectExchange);
+        run(argv[1], outputSources, scale, rejectExchange);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "[FoamNordic] Echo worker failed: " << error.what() << '\n';

@@ -9,6 +9,7 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
+from uuid import uuid4
 
 from .schema import MODEL_FORMAT_CODES, MODEL_FORMATS
 from .schema import model_format as get_model_format
@@ -521,17 +522,18 @@ def _write_bundle(
     )
     payload_offset = (_HEADER.size + len(manifest) + _ALIGNMENT - 1) // _ALIGNMENT * _ALIGNMENT
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.parent / f".{destination.name}.bundle.tmp"
+    temporary = destination.with_name(f".{uuid4().hex}.fnom.tmp")
+    output = temporary.open("xb")
     try:
-        with temporary.open("wb") as output, payload.open("rb") as source:
+        with output, payload.open("rb") as source:
             output.write(_HEADER.pack(_BUNDLE_MAGIC, len(manifest), payload_offset, payload.stat().st_size))
             output.write(manifest)
             output.write(b"\0" * (payload_offset - _HEADER.size - len(manifest)))
             shutil.copyfileobj(source, output, length=8 * 1024 * 1024)
         os.replace(temporary, destination)
-    except Exception:
+    finally:
         temporary.unlink(missing_ok=True)
-        raise
+
 
 
 def load(path: str | Path) -> ModelArtifact:

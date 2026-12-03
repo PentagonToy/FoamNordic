@@ -62,54 +62,78 @@ class Math:
     # Element-wise functions shared by Python scalars, NumPy, and JAX.
     @staticmethod
     def abs(value):
+        """Return the absolute value of each element."""
+
         if isinstance(value, FieldExpression):
             return operation("abs", value)
         return _unary("abs", value)
 
     @staticmethod
     def sqrt(value):
+        """Return the square root of each element or a scalar field expression."""
+
         if isinstance(value, FieldExpression):
             return operation("sqrt", value)
         return _unary("sqrt", value)
 
     @staticmethod
     def exp(value):
+        """Return the natural exponential."""
+
         return _unary("exp", value)
 
     @staticmethod
     def expm1(value):
+        """Return exp(value) minus one accurately near zero."""
+
         return _unary("expm1", value)
 
     @staticmethod
     def log(value):
+        """Return the natural logarithm."""
+
         return _unary("log", value)
 
     @staticmethod
     def log1p(value):
+        """Return log(1 + value) accurately near zero."""
+
         return _unary("log1p", value)
 
     @staticmethod
     def sin(value):
+        """Return the sine of angles in radians."""
+
         return _unary("sin", value)
 
     @staticmethod
     def cos(value):
+        """Return the cosine of angles in radians."""
+
         return _unary("cos", value)
 
     @staticmethod
     def tan(value):
+        """Return the tangent of angles in radians."""
+
         return _unary("tan", value)
 
     @staticmethod
     def tanh(value):
+        """Return the hyperbolic tangent."""
+
         return _unary("tanh", value)
 
     @staticmethod
     def square(value):
+        """Multiply each value by itself."""
+
         return value * value
 
     @staticmethod
     def maximum(left, right):
+        """Select the larger of two values elementwise."""
+
         if isinstance(left, FieldExpression) or isinstance(right, FieldExpression):
             return operation("maximum", left, right)
         namespace = _namespace(left, right)
@@ -119,6 +143,8 @@ class Math:
 
     @staticmethod
     def minimum(left, right):
+        """Select the smaller of two values elementwise."""
+
         if isinstance(left, FieldExpression) or isinstance(
             right, FieldExpression
         ):
@@ -130,6 +156,8 @@ class Math:
 
     @staticmethod
     def clip(value, minimum=None, maximum=None):
+        """Apply a lower bound, an upper bound, or both."""
+
         if isinstance(value, FieldExpression):
             if minimum is None and maximum is None:
                 raise ValueError("symbolic Math.clip requires at least one bound")
@@ -151,6 +179,8 @@ class Math:
 
     @staticmethod
     def where(condition, when_true, when_false):
+        """Select between two values using a boolean condition."""
+
         if isinstance(condition, FieldExpression):
             return operation("where", condition, when_true, when_false)
         namespace = _namespace(condition, when_true, when_false)
@@ -160,10 +190,14 @@ class Math:
 
     @staticmethod
     def sum(value, *, axis=None, keepdims: bool = False):
+        """Sum values, optionally along selected array axes."""
+
         return _reduction("sum", value, axis=axis, keepdims=keepdims)
 
     @staticmethod
     def mean(value, *, axis=None, keepdims: bool = False):
+        """Return the arithmetic mean, optionally along selected array axes."""
+
         namespace = _namespace(value)
         if namespace is None:
             if axis is not None or keepdims:
@@ -178,19 +212,27 @@ class Math:
 
     @staticmethod
     def min(value, *, axis=None, keepdims: bool = False):
+        """Return the minimum, optionally along selected array axes."""
+
         return _reduction("min", value, axis=axis, keepdims=keepdims)
 
     @staticmethod
     def max(value, *, axis=None, keepdims: bool = False):
+        """Return the maximum, optionally along selected array axes."""
+
         return _reduction("max", value, axis=axis, keepdims=keepdims)
 
     @staticmethod
     def reshape(value, shape):
+        """Reshape an array while preserving its element order."""
+
         namespace = _namespace(value)
         return value.reshape(shape) if namespace is None else namespace.reshape(value, shape)
 
     @staticmethod
     def transpose(value, axes=None):
+        """Permute the axes of a NumPy or JAX array."""
+
         namespace = _namespace(value)
         if namespace is None:
             raise TypeError("Math.transpose requires a NumPy or JAX array")
@@ -198,6 +240,8 @@ class Math:
 
     @staticmethod
     def stack(values: Iterable[Any], *, axis: int = 0):
+        """Join arrays along a new axis."""
+
         arrays = tuple(values)
         namespace = _namespace(*arrays)
         if namespace is None:
@@ -206,6 +250,8 @@ class Math:
 
     @staticmethod
     def concatenate(values: Iterable[Any], *, axis: int = 0):
+        """Join arrays along an existing axis."""
+
         arrays = tuple(values)
         namespace = _namespace(*arrays)
         if namespace is None:
@@ -214,6 +260,8 @@ class Math:
 
     @staticmethod
     def einsum(subscripts: str, *operands):
+        """Contract arrays or use a supported symbolic contraction pattern."""
+
         if any(isinstance(value, FieldExpression) for value in operands):
             compact = subscripts.replace(" ", "")
             if compact == "...ii->..." and len(operands) == 1:

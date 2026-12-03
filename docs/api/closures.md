@@ -34,7 +34,7 @@ Function closures need explicit `inputs` and `outputs`. For model and table clos
 
 ## Couple reaction and state models
 
-A run supports one top-level solver closure with optional update stages. In this example the reaction-rate model is called at the primary solver hook, and the thermochemical state model is called at a separate hook. The example assumes a custom OpenFOAM case with a prepared solver executable, a dictionary template, and FNOM artefacts whose logical ports match the mappings. The adapter supplies the sensible and chemical enthalpy fields and creates the scalar diagnostics. Match the names to your adapter and case.
+Declare both closures in the run when a custom solver calls them at separate sites. This example uses a prepared OpenFOAM solver executable, a dictionary template and FNOM artefacts whose logical ports match the mappings. The adapter supplies the sensible and chemical enthalpy fields and creates the scalar diagnostics. Match the names to your adapter and case.
 
 ```python
 from pathlib import Path
@@ -65,14 +65,14 @@ state_outputs = {
     "support": fno.Field.runtime("support", kind="scalar"),
     "D_c_mol": fno.Field.runtime("D_c_mol", kind="scalar"),
 }
-reaction_with_state = reaction_closure.update(
+state_closure = fno.Closure(
     name="thermochemicalState",
     operator=fno.Operator.model(MODEL_DIR / "thermochemical-state.fnom"),
     inputs=model_inputs,
     outputs=state_outputs,
 )
 
-integration = fno.OpenFOAM.DictionaryTemplate(
+template = fno.OpenFOAM.Template(
     source=CASE_DIR / "constant/combustionProperties.in",
     destination="constant/combustionProperties",
 )
@@ -80,26 +80,26 @@ case = fno.OpenFOAM.Case(
     case_dir=CASE_DIR,
     run_dir="output",
     application="myCombustionFoam",
-    integration=integration,
+    template=template,
 )
-longship = fno.Longship(case=case, closures=(reaction_with_state,))
+longship = fno.Longship(case=case, closures=(reaction_closure, state_closure))
 ```
 
-Use [`Operator.table()`](#operator) for the state stage if its FNOM artefact is a regular-grid table with the declared ports. A trained regressor that serves the same purpose uses `Operator.model()`.
+Use [`Operator.table()`](#operator) for the state stage if its FNOM artefact is a regular-grid table with the declared ports. A trained regressor that serves the same purpose uses `Operator.model()`. On Slurm, both resident closures use the [shared ModelHost CPU budget](run-control.md#sharing-cpus-across-models).
 
 ### Solver call sites
 
-The custom template binds the primary declaration and its ordered update stages to the places where the solver reads their configuration. The solver adapter controls when those call sites run and which equations it advances between them.
+The custom template binds each declaration in tuple order. The solver adapter chooses when to call each hook and which equations it advances between them. For example, it can call the thermochemical-state hook during initialisation and the reaction-rate hook first in each correction step. The default OpenFOAM integration supports a single closure.
 
 | Declaration | Template marker | Example |
 | --- | --- | --- |
 | Primary closure | `@FOAMNORDIC_MODEL_EXECUTION@` | Supply the progress-variable source |
-| First update | `@FOAMNORDIC_UPDATE_0_BODY@` | Update the thermochemical state |
-| Second and later updates | `@FOAMNORDIC_UPDATE_1_BODY@`, then increasing indices | Supply other solver-mediated updates |
+| Second closure | `@FOAMNORDIC_UPDATE_0_BODY@` | Update the thermochemical state |
+| Third and later closures | `@FOAMNORDIC_UPDATE_1_BODY@`, then increasing indices | Supply other solver-mediated updates |
 
 Use a custom template with one update marker per stage. Place each marker inside the dictionary block read by the corresponding solver call site. A missing update marker causes case preparation to fail. Use a unique name per stage and a single writer per output field across the stages. The input mappings describe which fields each operator reads at its call site.
 
-See [`OpenFOAM.DictionaryTemplate`](run-control.md#custom-integration-dictionary) for template paths and substitution values.
+See [`OpenFOAM.Template`](run-control.md#custom-integration-dictionary) for template paths and substitution values.
 
 ### `closure.update()`
 

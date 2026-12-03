@@ -21,6 +21,15 @@ The script requests two nodes and two OpenFOAM tasks, places one ModelHost on ea
 
 The direct OpenFOAM baseline helpers remain useful for site diagnostics and do not load FoamNordic's model runtime.
 
+## Fjord transport probes
+
+Set `FOAMNORDIC_NETWORK_PROBE` to the built `foamnordic_fjord_network_probe` executable. Run each driver with `FOAMNORDIC_NETWORK_TRANSPORT=tcp` and `FOAMNORDIC_NETWORK_TRANSPORT=ucx` to exercise both transports.
+
+| Allocation | Driver | Setup |
+| --- | --- | --- |
+| Shared across two nodes | [Network probe](../network/testNetworkSlurm.sh) | Run inside a Slurm allocation with at least two nodes. |
+| Split across separate jobs | [Split network probe](../network/testNetworkSplitSlurm.sh) | Run inside the server allocation and set `FOAMNORDIC_SLURM_ACCOUNT` and `FOAMNORDIC_TEST_ROOT`. The driver submits the client on another node. |
+
 ## WALE performance benchmark
 
 Run the paired WALE benchmark inside a Roihu CPU interactive allocation:

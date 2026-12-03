@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from heapq import merge
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, TextIO
@@ -46,6 +47,8 @@ class ObservationRecord:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, object]) -> ObservationRecord:
+        """Decode one serialized observation record."""
+
         summaries = {}
         raw_summaries = value.get("summary", {})
         if not isinstance(raw_summaries, Mapping):
@@ -82,8 +85,37 @@ def _optional_int(value: object) -> int | None:
     return None if value is None else int(value)
 
 
+def _read_shard(
+    path: Path, offsets: dict[Path, int]
+) -> Iterator[tuple[Path, ObservationRecord]]:
+    offset = offsets.get(path, 0)
+    while True:
+        try:
+            with path.open("rb") as stream:
+                stream.seek(offset)
+                lines = stream.readlines(8192)
+        except FileNotFoundError:
+            return
+        if not lines:
+            return
+        for line in lines:
+            if not line.endswith(b"\n"):
+                return
+            offset += len(line)
+            offsets[path] = offset
+            if line.strip():
+                yield path, ObservationRecord.from_dict(json.loads(line))
+
+
 class ObservationStream:
-    """Iterate JSONL observations until the associated run terminates."""
+    """Iterate observations returned by ``Run.observe()``.
+
+    For parallel runs, each record combines a complete exchange. Check
+    ``dropped_exchanges`` for incomplete groups and call ``close()`` to stop
+    local consumption while the solver continues.
+    """
+
+    _MAX_PENDING_EXCHANGES = 64
 
     def __init__(
         self,
@@ -110,11 +142,14 @@ class ObservationStream:
         self._progress_width = 0
         self._progress_rendered = False
         self._closed = False
+        self.dropped_exchanges = 0
 
     def __iter__(self) -> Iterator[ObservationRecord]:
         offsets: dict[Path, int] = {}
         pending: dict[int, dict[Path, ObservationRecord]] = {}
         terminal_seen = False
+        retired_through = -1
+        self.dropped_exchanges = 0
         try:
             while not self._closed:
                 emitted = False
@@ -139,40 +174,35 @@ class ObservationStream:
                         for exchange_index, group in pending.items()
                     }
                 paths = sorted(self.path.parent.glob(f"{self.path.stem}*.jsonl"))
-                for path in paths:
-                    try:
-                        with path.open("r", encoding="utf-8") as stream:
-                            stream.seek(offsets.get(path, 0))
-                            while True:
-                                line = stream.readline()
-                                if not line or not line.endswith("\n"):
-                                    break
-                                offsets[path] = stream.tell()
-                                if not line.strip():
-                                    continue
-                                record = ObservationRecord.from_dict(json.loads(line))
-                                if self.expected_sources == 1:
-                                    emitted = True
-                                    self._render_progress(record)
-                                    yield record
-                                    continue
-                                group = pending.setdefault(record.exchange_index, {})
-                                group[path] = record
-                                if len(group) >= self.expected_sources:
-                                    emitted = True
-                                    merged = _merge_records(group.values())
-                                    self._render_progress(merged)
-                                    yield merged
-                                    del pending[record.exchange_index]
-                    except FileNotFoundError:
-                        pass
+                shards = (_read_shard(path, offsets) for path in paths)
+                for path, record in merge(
+                    *shards, key=lambda item: item[1].exchange_index
+                ):
+                    if self.expected_sources > 1:
+                        index = record.exchange_index
+                        if index <= retired_through:
+                            continue
+                        group = pending.setdefault(index, {})
+                        group[path] = record
+                        if len(group) < self.expected_sources:
+                            if len(pending) > self._MAX_PENDING_EXCHANGES:
+                                retired_through = min(pending)
+                                del pending[retired_through]
+                                self.dropped_exchanges += 1
+                            continue
+                        record = _merge_records(group.values())
+                        del pending[index]
+                        retired_through = index
+                        older = [key for key in pending if key < index]
+                        for key in older:
+                            del pending[key]
+                        self.dropped_exchanges += len(older)
+                    emitted = True
+                    self._render_progress(record)
+                    yield record
                 if self._run.status.value != "running":
                     if terminal_seen and not emitted:
-                        for exchange_index in sorted(pending):
-                            merged = _merge_records(pending[exchange_index].values())
-                            self._render_progress(merged)
-                            yield merged
-                        pending.clear()
+                        self.dropped_exchanges += len(pending)
                         break
                     terminal_seen = True
                 if not emitted:
@@ -232,14 +262,19 @@ def _merge_records(records) -> ObservationRecord:
         ]
         summary[name] = FieldSummary(
             minimum=min(
-                field.minimum for field in fields if field.minimum is not None
+                (field.minimum for field in fields if field.minimum is not None),
+                default=None,
             ),
             maximum=max(
-                field.maximum for field in fields if field.maximum is not None
+                (field.maximum for field in fields if field.maximum is not None),
+                default=None,
             ),
             mean=(
                 sum(mean * count for mean, count in means) / total
-                if means and total
+                if total and all(
+                    field.count == 0 or (field.mean is not None and field.count is not None)
+                    for field in fields
+                )
                 else None
             ),
             l2=(
@@ -247,7 +282,7 @@ def _merge_records(records) -> ObservationRecord:
                 if all(field.l2 is not None for field in fields)
                 else None
             ),
-            count=total or None,
+            count=total if all(count is not None for count in counts) else None,
         )
     return ObservationRecord(
         exchange_index=values[0].exchange_index,

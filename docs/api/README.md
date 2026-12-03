@@ -6,7 +6,8 @@ FoamNordic's Python API declares a workload, compiles an immutable plan, launche
 
 | Task | Reference | Public API |
 | --- | --- | --- |
-| Configure a case, request resources, or launch | [Run control](run-control.md) | `OpenFOAM`, `Longship`, `Slurm`, `Runtime.Attached` |
+| Configure a case, request resources, or launch | [Run control](run-control.md) | `OpenFOAM`, `Longship`, `Scheduler` |
+| Check MPI ranks and CPU sharing across models | [ModelHost CPU budget](run-control.md#sharing-cpus-across-models) | `Scheduler.OpenFOAM`, `Scheduler.Model` |
 | Inspect a plan before launch | [Compile a workload](run-control.md#longshipcompile) | `Longship.compile`, `Runtime.CompiledPlan` |
 | Bind one or more closure models, tables, or functions | [Closures and transforms](closures.md) | `Closure`, `Operator`, `Transform` |
 | Map stored or adapter-created fields | [Field and Context](numerics.md#field-and-context-reference) | `Field`, `Field.runtime`, `Context` |
@@ -16,7 +17,19 @@ FoamNordic's Python API declares a workload, compiles an immutable plan, launche
 | Read, summarise, or compare stored fields | [Postprocessing](postprocess.md) | `Postprocess` |
 | Build, inspect, or maintain a runtime | [Command-line interface](command-line.md) | `foamnordic` |
 
-Examples use `import foamnordic as fno`. Prefer the public namespaces listed here when writing new code. Lowercase modules and older helper names remain importable for compatibility.
+Examples use `import foamnordic as fno`. Use `dir(fno)` to list the public API and `dir(fno.Runtime)` to find plans, run handles and results. `help(fno.Scheduler)` describes local and Slurm options, and `help(fno.Field.runtime)` shows the adapter field signature.
+
+```python
+import foamnordic as fno
+
+dir(fno)
+dir(fno.OpenFOAM)
+help(fno.Scheduler)
+help(fno.Scheduler.OpenFOAM)
+help(fno.Field.runtime)
+```
+
+`Runtime` also provides aliases for `Closure`, `Longship`, `Observe` and `Scheduler`. `Export.Tensor` and `Models.Tensor` are aliases of `Tensor`.
 
 ## Reference conventions
 

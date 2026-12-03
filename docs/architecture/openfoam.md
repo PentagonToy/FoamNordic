@@ -93,11 +93,8 @@ FoamNordic validates every output before changing a field. Resident programmes r
 
 ## External adapters
 
-An external solver can include the installed headers, link the ABI-matched integration library, and register its equation hook without a FoamNordic source checkout. Directory discovery is available through:
+Include `foamnordic/openfoam/solverHook.H` and use the installed SDK's `share/foamnordic/Sdk.mk` from the external project's `Make/options`. Resolve the matching SDK with `foamnordic dir --runtime`. Define a named model block per solver hook and invoke `SolverHook::correct()` at the appropriate C++ call site.
 
-```console
-foamnordic dir --include
-foamnordic dir --openfoam-library
-```
+A hook can resolve registered fields or bind solver-owned fields directly. An optional solver check inspects staged outputs before publication, including collective acceptance across MPI ranks. The solver retains its equation order and physical checks.
 
-See [`examples/openfoam/externalNutFjord`](../../examples/openfoam/externalNutFjord/README.md) for the minimal out-of-tree build and registration contract.
+See the [out-of-tree example](../../examples/openfoam/externalNutFjord/README.md) for the build, bindings and staged output contract.

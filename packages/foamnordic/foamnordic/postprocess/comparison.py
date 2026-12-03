@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from ._field import MESH_FILES, digest, mesh_file, read_case_field
+from ._field import MESH_FILES, digest, mesh_file, read_case_field, read_field_file
 from .case import Case, field_names, reduced_values
 
 
@@ -52,6 +52,83 @@ def _display(rows: list[list[str]], physical_time: float) -> None:
     table.show()
 
 
+def _error_sums(
+    name: str, reference: np.ndarray, candidate: np.ndarray
+) -> tuple[int, float, float, float, float, float] | None:
+    reference = np.asarray(reference, dtype=np.float64)
+    candidate = np.asarray(candidate, dtype=np.float64)
+    if reference.shape != candidate.shape:
+        raise ValueError(f"field {name!r} shapes differ: {reference.shape} != {candidate.shape}")
+    if not reference.size:
+        return None
+
+    difference = candidate - reference
+    errors = reduced_values(difference)
+    reference_flat = reference.reshape(-1)
+    difference_flat = difference.reshape(-1)
+    magnitudes = np.abs(errors)
+
+    return (
+        errors.size,
+        float(np.sum(magnitudes)),
+        float(np.dot(errors, errors)),
+        float(np.max(magnitudes)),
+        float(np.dot(reference_flat, reference_flat)),
+        float(np.dot(difference_flat, difference_flat)),
+    )
+
+
+def _compare_fields(
+    name: str,
+    reference_paths: tuple[Path, ...],
+    candidate_paths: tuple[Path, ...],
+    *,
+    strict: bool,
+) -> dict[str, float]:
+    if strict:
+        pairs = (
+            (read_field_file(reference), read_field_file(candidate))
+            for reference, candidate in zip(reference_paths, candidate_paths, strict=True)
+        )
+    else:
+        pairs = iter(((read_case_field(reference_paths), read_case_field(candidate_paths)),))
+
+    count = 0
+    component_shape = None
+    abs_sum = error_squares = max_abs = reference_squares = difference_squares = 0.0
+    for reference, candidate in pairs:
+        if component_shape is None:
+            component_shape = reference.shape[1:]
+        elif component_shape != reference.shape[1:]:
+            raise ValueError(f"Decomposed field {name!r} has incompatible shapes")
+        reduced = _error_sums(name, reference, candidate)
+        del reference, candidate
+        if reduced is None:
+            continue
+        samples, shard_abs, shard_error, shard_max, shard_reference, shard_difference = reduced
+        count += samples
+        abs_sum += shard_abs
+        error_squares += shard_error
+        max_abs = float(np.maximum(max_abs, shard_max))
+        reference_squares += shard_reference
+        difference_squares += shard_difference
+    if not count:
+        raise ValueError(f"field {name!r} has no samples to compare")
+
+    reference_norm = np.sqrt(reference_squares)
+    difference_norm = np.sqrt(difference_squares)
+    return {
+        "mae": abs_sum / count,
+        "rmse": float(np.sqrt(error_squares / count)),
+        "max_abs": max_abs,
+        "relative_l2": (
+            float(difference_norm / reference_norm)
+            if reference_norm
+            else (0.0 if difference_norm == 0.0 else float("inf"))
+        ),
+    }
+
+
 def compare(
     reference: Any,
     candidate: Any,
@@ -61,14 +138,15 @@ def compare(
     physical_time: float | None = None,
     mesh: str = "strict",
     verbose: bool = False,
-) -> dict[str, dict[str, float]]:
+) -> dict[str, dict[str, float]] | None:
     """Compare matching stored fields from a baseline and model result.
 
     ``reference`` and ``candidate`` accept paths, OpenFOAM case declarations,
     completed Results, or existing :class:`Case` readers. ``time_idx`` and
     ``physical_time`` are mutually exclusive. ``mesh='strict'`` verifies mesh
     identity for the selected field files; ``mesh='shape'`` explicitly checks
-    field shapes only. ``verbose=True`` adds a Hedgehogs table.
+    field shapes only. The default returns metrics keyed by field name.
+    ``verbose=True`` displays a Hedgehogs table and returns ``None``.
     """
 
     if mesh not in {"strict", "shape"}:
@@ -114,32 +192,13 @@ def compare(
                 )
                 compared_meshes.add(mesh_pair)
 
-        reference_values = np.asarray(read_case_field(reference_paths), dtype=np.float64)
-        candidate_values = np.asarray(read_case_field(candidate_paths), dtype=np.float64)
-        if reference_values.shape != candidate_values.shape:
-            raise ValueError(
-                f"field {name!r} shapes differ: "
-                f"{reference_values.shape} != {candidate_values.shape}"
-            )
-        difference = candidate_values - reference_values
-        errors = reduced_values(difference)
-        reference_norm = float(np.linalg.norm(reference_values.reshape(-1)))
-        difference_norm = float(np.linalg.norm(difference.reshape(-1)))
-        metrics = {
-            "mae": float(np.mean(np.abs(errors))),
-            "rmse": float(np.sqrt(np.mean(errors**2))),
-            "max_abs": float(np.max(np.abs(errors))),
-            "relative_l2": (
-                difference_norm / reference_norm
-                if reference_norm
-                else (0.0 if difference_norm == 0.0 else float("inf"))
-            ),
-        }
+        metrics = _compare_fields(name, reference_paths, candidate_paths, strict=mesh == "strict")
         result[name] = metrics
         if verbose:
             rows.append([name, *(f"{value:.6e}" for value in metrics.values())])
 
     if verbose:
         _display(rows, reference_time)
+        return None
 
     return result

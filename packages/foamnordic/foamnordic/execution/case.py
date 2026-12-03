@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ from .shell import quote_command
 
 if TYPE_CHECKING:
     from ..core.spec import Closure, Longship, Transform
+    from ..models.artifact import FnomArtifact
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +38,7 @@ class PreparedProgram:
     socket: Path
     artifact: Path | None
     native_program: NativeFieldPlan | None = None
+    model_contract: FnomArtifact | None = None
 
 
 def _program_slug(name: str, index: int) -> str:
@@ -99,6 +102,7 @@ def prepare_case(
     *,
     verbose: bool = False,
     profile_every: int = 0,
+    model_contracts: Mapping[str, FnomArtifact] | None = None,
 ) -> tuple[Path, Path, tuple[PreparedProgram, ...]]:
     work_dir, case_dir = stage_case(longship, plan)
     prepared: list[PreparedProgram] = []
@@ -118,8 +122,9 @@ def prepare_case(
             if native_program is not None
             else _package_function(longship, program, work_dir)
         )
+        contract = model_contracts.get(program.name) if model_contracts else None
         prepared.append(
-            PreparedProgram(program, ready, socket, artifact, native_program)
+            PreparedProgram(program, ready, socket, artifact, native_program, contract)
         )
         if native_program is not None and verbose:
             print(
@@ -138,7 +143,7 @@ def prepare_case(
             longship,
             closures[0],
             f"unix://{closure_runtime.socket}",
-            longship.placement.data_path != "uds",
+            longship.data_path != "uds",
             observations / "observations.{rank}.jsonl",
             update_runtimes,
             profile_every,
@@ -177,7 +182,7 @@ def prepare_case(
                 render_transform_dictionary(
                     transform,
                     f"unix://{runtime.socket}",
-                    longship.placement.data_path != "uds",
+                    longship.data_path != "uds",
                     observation_contents,
                     profile_every,
                     runtime.native_program

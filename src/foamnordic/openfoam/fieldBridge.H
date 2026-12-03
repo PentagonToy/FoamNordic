@@ -26,6 +26,14 @@ namespace Foam
 namespace foamNordic
 {
 
+template<class FieldType>
+[[nodiscard]] foamnordic::fjord::TensorView
+inputFieldView(const FieldType& field, const word& patch);
+
+template<class FieldType>
+[[nodiscard]] foamnordic::fjord::MutableTensorView
+outputFieldView(FieldType& field, const word& patch);
+
 [[nodiscard]] foamnordic::fjord::TensorView inputFieldView(
     const fvMesh& mesh,
     const word& name,

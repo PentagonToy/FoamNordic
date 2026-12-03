@@ -85,6 +85,10 @@ install(
     DESTINATION foamnordic/buildkit/tools
     COMPONENT Python)
 install(
+    FILES ${PROJECT_SOURCE_DIR}/tools/openfoam/Sdk.mk
+    DESTINATION foamnordic/buildkit/tools/openfoam
+    COMPONENT Python)
+install(
     DIRECTORY ${PROJECT_SOURCE_DIR}/tools/resident
     DESTINATION foamnordic/buildkit/tools
     COMPONENT Python)

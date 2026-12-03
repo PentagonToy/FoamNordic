@@ -4,6 +4,16 @@ This changelog records user-visible changes in reverse chronological order. Inte
 
 ## Unreleased
 
+- Divide each Slurm ModelHost CPU budget evenly across resident programmes by default. Override individual inference limits with `Scheduler.Model(threads={...})` and inspect the resolved limits in the compiled plan.
+- Show a single report from `summary()`, `statistics(verbose=True)` and `Postprocess.compare(verbose=True)` in notebooks. Use `summary(display=False)` or quiet postprocessing to retrieve the data.
+- Return `None` from `case.initialize()` and `run.detach()` to keep notebook cells quiet. Use the existing case or run handle after calling these methods.
+- Check field bindings for external OpenFOAM solver hooks and keep the live observation queue bounded.
+- Add an option to omit prior `postProcessing/` results when copying a source case.
+- Require Hedgehogs 0.1.1 or later and update the notebooks and Python API reference.
+- Replace `fno.Slurm` with `fno.Scheduler(type="slurm", ...)` and expose local ModelHost CPU budgets through `fno.Scheduler(type="local", model_cpus=...)`.
+- Set the transport preference directly with `fno.Longship(data_path="auto", ...)`. ModelHost placement is automatic and the `Attached` declaration has been removed.
+- Configure custom solver dictionaries with `fno.OpenFOAM.Template` and `fno.OpenFOAM.Case(template=...)`.
+
 ## [1.0.14] - 2026-11-30
 
 - Schedule native model evaluations within a shared CPU budget per node and return reserved capacity after each evaluation.

@@ -72,14 +72,7 @@ The same `foamnordic build` command works after PyPI, GitHub, or editable instal
 
 On Apple Silicon, enter the OpenFOAM.app shell before building. ONNX Runtime downloads try GitHub first and fall back to Microsoft's official NuGet package after network or HTTP errors. The NuGet fallback requires macOS 14 or later on Apple Silicon. On offline systems, provide an unpacked ONNX Runtime 1.28.0 SDK through `FOAMNORDIC_ONNX_RUNTIME_ROOT`, or use `foamnordic build --without-onnx` when ONNX execution is not required. See the [installation guide](../../docs/installation.md) for acquisition checks and supported platforms.
 
-For an isolated environment outside the uv workspace, the repository helper creates a marked virtual environment:
-
-```console
-bash tools/python/createVirtual.sh
-source ../Virtual/FoamNordic/bin/activate
-```
-
-Site-managed HPC Python modules should be loaded before environment creation and each later activation.
+Use the [installation guide](../../docs/installation.md) for a wheel installation in an existing environment. On module-based clusters, load the chosen Python and OpenFOAM modules before installing or building.
 
 The `ml` extra uses CPU JAX on Linux and macOS. Replace it with `ml-cuda12` on a Linux CUDA 12 host.
 

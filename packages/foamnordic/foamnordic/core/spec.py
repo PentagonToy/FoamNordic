@@ -462,33 +462,12 @@ class Observe:
 
 
 @dataclass(frozen=True, slots=True)
-class Attached:
-    """Place one native ModelHost beside each solver node."""
-
-    model_cpus_per_node: int | None = None
-    data_path: str = "auto"
-
-    def __post_init__(self) -> None:
-        if self.model_cpus_per_node is not None:
-            require_positive(self.model_cpus_per_node, "model_cpus_per_node")
-        if self.data_path not in {"auto", "shm", "uds", "ucx", "tcp"}:
-            raise ValueError("data_path must be auto, shm, uds, ucx, or tcp")
-
-    def to_plan(self) -> dict[str, object]:
-        return {
-            "kind": "attached",
-            "model_cpus_per_node": (
-                "auto"
-                if self.model_cpus_per_node is None
-                else self.model_cpus_per_node
-            ),
-            "data_path": self.data_path,
-        }
-
-
-@dataclass(frozen=True, slots=True)
 class SlurmOpenFOAM:
-    """OpenFOAM step resources expressed with ``#SBATCH`` names."""
+    """Declare OpenFOAM resources with ``Scheduler.OpenFOAM(...)``.
+
+    ``ntasks`` is the total MPI rank count and must divide evenly across
+    ``nodes``. ``mem_per_cpu`` accepts a Slurm memory value such as ``"2G"``.
+    """
 
     nodes: int
     ntasks: int
@@ -520,12 +499,22 @@ class SlurmOpenFOAM:
 
 @dataclass(frozen=True, slots=True)
 class SlurmModel:
-    """Resources for exactly one ModelHost task per OpenFOAM node."""
+    """Declare per-node ModelHost resources with ``Scheduler.Model(...)``.
+
+    One ModelHost task runs per OpenFOAM node. Resident models on that node
+    share ``cpus_per_task``. This is the total CPU budget for the node's
+    ModelHost, including every resident closure. Use ``threads`` to set
+    per-program thread limits by name. FoamNordic divides the remaining
+    budget evenly among unspecified programs, with at least one thread each.
+    Set both ``gres_model`` and ``gres_count`` to request GPUs
+    for the ModelHost step.
+    """
 
     cpus_per_task: int = 1
     mem_per_cpu: str | None = None
     gres_model: str | None = None
     gres_count: int | None = None
+    threads: Mapping[str, int] = dataclass_field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         require_positive(self.cpus_per_task, "cpus_per_task")
@@ -543,6 +532,16 @@ class SlurmModel:
                     "underscore, or hyphen"
                 )
             require_positive(self.gres_count, "gres_count")
+        if not isinstance(self.threads, Mapping):
+            raise TypeError("threads must map resident program names to positive integers")
+        limits = {}
+        for name, count in self.threads.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("threads keys must be non-empty program names")
+            limits[name] = require_positive(count, f"threads[{name!r}]")
+            if count > self.cpus_per_task:
+                raise ValueError(f"threads[{name!r}] exceeds the ModelHost CPU budget")
+        object.__setattr__(self, "threads", MappingProxyType(limits))
 
     def to_plan(self) -> dict[str, object]:
         return {
@@ -550,31 +549,73 @@ class SlurmModel:
             "mem_per_cpu": self.mem_per_cpu,
             "gres_model": self.gres_model,
             "gres_count": self.gres_count,
+            **({"threads": dict(self.threads)} if self.threads else {}),
         }
 
 
 @dataclass(frozen=True, slots=True, init=False)
-class Slurm:
-    """Slurm resources using native ``#SBATCH`` terminology."""
+class Scheduler:
+    """Choose local execution or declare resources for a Slurm run.
 
+    ``type="local"`` accepts an optional shared ``model_cpus`` budget and
+    ignores the Slurm options. ``type="slurm"`` requires ``time`` and
+    ``openfoam=Scheduler.OpenFOAM(...)``. Add ``model=Scheduler.Model(...)``
+    to configure ModelHost resources. Pass the declaration to
+    ``Longship(scheduler=...)``.
+    """
+
+    OpenFOAM = SlurmOpenFOAM
+    Model = SlurmModel
+
+    type: Literal["local", "slurm"]
+    model_cpus: int | None
     account: str | None
     partition: str | None
-    time: str
-    _openfoam: SlurmOpenFOAM
-    _model: SlurmModel
-    _explicit_model: bool
+    time: str | None
+    openfoam: SlurmOpenFOAM | None
+    model: SlurmModel | None
 
     def __init__(
         self,
+        *,
+        type: Literal["local", "slurm"],
+        model_cpus: int | None = None,
         account: str | None = None,
         partition: str | None = None,
         time: str | None = None,
-        *,
-        openfoam: SlurmOpenFOAM,
+        openfoam: SlurmOpenFOAM | None = None,
         model: SlurmModel | None = None,
     ) -> None:
+        if type == "local":
+            if model_cpus is not None:
+                require_positive(model_cpus, "model_cpus")
+            account = partition = time = None
+            openfoam = model = None
+        elif type == "slurm":
+            self._validate_slurm(model_cpus, account, partition, time, openfoam, model)
+        else:
+            raise ValueError("scheduler type must be 'local' or 'slurm'")
+        object.__setattr__(self, "type", type)
+        object.__setattr__(self, "model_cpus", model_cpus)
+        object.__setattr__(self, "account", account)
+        object.__setattr__(self, "partition", partition)
+        object.__setattr__(self, "time", time)
+        object.__setattr__(self, "openfoam", openfoam)
+        object.__setattr__(self, "model", model)
+
+    @staticmethod
+    def _validate_slurm(
+        model_cpus: int | None,
+        account: str | None,
+        partition: str | None,
+        time: str | None,
+        openfoam: SlurmOpenFOAM | None,
+        model: SlurmModel | None,
+    ) -> None:
+        if model_cpus is not None:
+            raise ValueError("model_cpus is for local execution. Use Scheduler.Model for Slurm.")
         if time is None:
-            raise TypeError("time is required")
+            raise TypeError("time is required for a Slurm scheduler")
         for value, label in ((account, "account"), (partition, "partition")):
             if value is None:
                 continue
@@ -585,15 +626,9 @@ class Slurm:
         if any(character.isspace() for character in time):
             raise ValueError("time must not contain whitespace")
         if not isinstance(openfoam, SlurmOpenFOAM):
-            raise TypeError("openfoam must be created by Slurm.openfoam()")
+            raise TypeError("openfoam must be created by Scheduler.OpenFOAM()")
         if model is not None and not isinstance(model, SlurmModel):
-            raise TypeError("model must be created by Slurm.model()")
-        object.__setattr__(self, "account", account)
-        object.__setattr__(self, "partition", partition)
-        object.__setattr__(self, "time", time)
-        object.__setattr__(self, "_openfoam", openfoam)
-        object.__setattr__(self, "_model", model or SlurmModel())
-        object.__setattr__(self, "_explicit_model", model is not None)
+            raise TypeError("model must be created by Scheduler.Model()")
         if (
             model is not None
             and model.mem_per_cpu is not None
@@ -603,89 +638,71 @@ class Slurm:
                 "model mem_per_cpu requires OpenFOAM mem_per_cpu"
             )
 
-    @staticmethod
-    def openfoam(
-        *,
-        nodes: int,
-        ntasks: int,
-        cpus_per_task: int = 1,
-        mem_per_cpu: str | None = None,
-    ) -> SlurmOpenFOAM:
-        """Declare the OpenFOAM Slurm step with standard directive names."""
-
-        return SlurmOpenFOAM(nodes, ntasks, cpus_per_task, mem_per_cpu)
-
-    @staticmethod
-    def model(
-        *,
-        cpus_per_task: int = 1,
-        mem_per_cpu: str | None = None,
-        gres_model: str | None = None,
-        gres_count: int | None = None,
-    ) -> SlurmModel:
-        """Declare resources for exactly one ModelHost task per node."""
-
-        return SlurmModel(
-            cpus_per_task,
-            mem_per_cpu,
-            gres_model,
-            gres_count,
-        )
-
     @property
     def openfoam_resources(self) -> SlurmOpenFOAM:
-        return self._openfoam
+        if self.openfoam is None:
+            raise ValueError("OpenFOAM Slurm resources require type='slurm'")
+        return self.openfoam
 
     @property
     def model_resources(self) -> SlurmModel:
-        return self._model
+        return self.model or SlurmModel()
 
     @property
     def has_model_resources(self) -> bool:
-        return self._explicit_model
+        return self.model is not None
 
     @property
     def nodes(self) -> int:
-        return self._openfoam.nodes
+        return self.openfoam_resources.nodes
 
     @property
     def ntasks(self) -> int:
-        return self._openfoam.ntasks
+        return self.openfoam_resources.ntasks
 
     @property
     def cpus_per_task(self) -> int:
-        return self._openfoam.cpus_per_task
+        return self.openfoam_resources.cpus_per_task
 
     @property
     def mem_per_cpu(self) -> str | None:
-        return self._openfoam.mem_per_cpu
+        return self.openfoam_resources.mem_per_cpu
 
     def to_plan(self) -> dict[str, object]:
+        if self.type == "local":
+            return {"kind": "local", "model_cpus": self.model_cpus}
         plan: dict[str, object] = {
             "kind": "slurm",
             "account": self.account,
             "partition": self.partition,
             "time": self.time,
-            "openfoam": self._openfoam.to_plan(),
+            "openfoam": self.openfoam_resources.to_plan(),
         }
-        if self._explicit_model:
-            plan["model"] = self._model.to_plan()
+        if self.model is not None:
+            plan["model"] = self.model.to_plan()
         return plan
 
 
 @dataclass(frozen=True, slots=True)
 class Longship:
-    """Complete declarative coupled workload compiled before solver launch."""
+    """Assemble an OpenFOAM case and optional field programs.
+
+    Omit ``scheduler`` for local execution. Declare independent closures in
+    solver template slot order. Use ``data_path="auto"`` to select a transport,
+    or choose ``"uds"`` or ``"shm"``. ``"ucx"`` and ``"tcp"`` are accepted
+    for planning. Call ``compile()`` to inspect the plan and ``launch()`` to
+    start the run.
+    """
 
     case: openfoam.Case
     closures: tuple[Closure, ...] = ()
     transforms: tuple[Transform, ...] = ()
     observations: tuple[Observe, ...] = ()
-    placement: Attached = dataclass_field(default_factory=Attached)
-    scheduler: Slurm | None = None
+    scheduler: Scheduler | None = None
     name: str | None = None
     verbose: bool = False
     numerics: Literal["convenient", "strict"] = "convenient"
+    data_path: str = "auto"
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -717,13 +734,25 @@ class Longship:
                 "multiple field programs must not write the same output field "
                 "at the same solver stage"
             )
-        if self.scheduler is not None and self.scheduler.ntasks != self.case.ranks:
+        if self.scheduler is not None and not isinstance(self.scheduler, Scheduler):
+            raise TypeError("scheduler must be a Scheduler or None")
+        if self.data_path not in ("auto", "shm", "uds", "ucx", "tcp"):
+            raise ValueError("data_path must be auto, shm, uds, ucx, or tcp")
+        slurm = self._slurm_scheduler
+        if slurm is not None and slurm.ntasks != self.case.ranks:
             raise ValueError("case ranks must match scheduler OpenFOAM ranks")
-        if self.verbose and self.scheduler is not None:
+        if self.verbose and slurm is not None:
             self._display_resources()
 
     @property
+    def _slurm_scheduler(self) -> Scheduler | None:
+        scheduler = self.scheduler
+        return scheduler if scheduler is not None and scheduler.type == "slurm" else None
+
+    @property
     def closure_programs(self) -> tuple[Closure, ...]:
+        """Return closures and their linked updates in declaration order."""
+
         return tuple(
             program
             for closure in self.closures
@@ -732,6 +761,8 @@ class Longship:
 
     @property
     def field_programs(self) -> tuple[Closure | Transform, ...]:
+        """Return the closure programs followed by the transforms."""
+
         return (*self.closure_programs, *self.transforms)
 
     def compile(self) -> CompiledPlan:
@@ -744,7 +775,7 @@ class Longship:
             "closures": [closure.to_plan() for closure in self.closures],
             "transforms": [transform.to_plan() for transform in self.transforms],
             "observations": [item.to_plan() for item in self.observations],
-            "placement": self.placement.to_plan(),
+            "data_path": self.data_path,
             "scheduler": None if self.scheduler is None else self.scheduler.to_plan(),
             "numerics": self.numerics,
             "runtime": runtime,
@@ -767,7 +798,12 @@ class Longship:
         orphan_timeout: float = 30.0,
         verbose: bool | None = None,
     ) -> Run:
-        """Prepare an isolated case and return a non-blocking native Run."""
+        """Prepare an isolated case and return its Run handle.
+
+        Verbose Slurm launches report scheduler state before returning.
+        ``start_timeout`` caps that wait in seconds. ``verbose=None`` inherits
+        the workload setting.
+        """
 
         from ..execution.launch import launch
 
@@ -799,7 +835,7 @@ class Longship:
             receive_memory_bytes=receive_memory_bytes,
         )
         if selected_verbose:
-            if self.scheduler is None:
+            if self._slurm_scheduler is None:
                 print(f"[FoamNordic] Sailing in background: {self.name}")
             else:
                 def report_pending(job_id: str, estimated: str) -> None:
@@ -842,6 +878,6 @@ class Longship:
                         f"[FoamNordic] Sailing reached {state} during launch: "
                         f"Job ID {identity}"
                     )
-        elif self.scheduler is not None:
+        elif self._slurm_scheduler is not None:
             run._wait_for_start(start_timeout)
         return run

@@ -111,7 +111,7 @@ def test_grouped_native_backend_uses_native_worker(model_format, mocker) -> None
             "/tmp/model.ready",
         ],
         capacity,
-        configure_threads=False,
+        library_threads=2,
     ) == 0
 
     worker.assert_called_once()

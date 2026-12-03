@@ -1,4 +1,10 @@
-"""Declarative control plane for native FoamNordic workloads."""
+"""Configure, run, and inspect OpenFOAM workloads.
+
+Start with OpenFOAM.Case and Longship. Add Closure or Transform to bind an
+operator, Observe to request live field summaries, and Scheduler for Slurm
+resources or a local model CPU budget. Use Export and Models for FNOM
+artifacts, Runtime for plans and run handles, and Postprocess for stored fields.
+"""
 
 # Compatibility names remain importable without cluttering interactive discovery.
 # ruff: noqa: F401
@@ -19,12 +25,11 @@ from .core.expressions import (
 )
 from .core.plan import CompiledPlan
 from .core.spec import (
-    Attached,
     Closure,
     Longship,
     Observe,
     Operator,
-    Slurm,
+    Scheduler,
     Transform,
 )
 from .execution.observe import (
@@ -58,7 +63,7 @@ __all__ = [
     "Postprocess",
     "Random",
     "Runtime",
-    "Slurm",
+    "Scheduler",
     "Tensor",
     "Transform",
     "__version__",

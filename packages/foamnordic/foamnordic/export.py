@@ -39,14 +39,20 @@ class Tensor:
 
     @classmethod
     def scalar(cls, *, dtype: str = "float64") -> Tensor:
+        """Declare one scalar component per cell."""
+
         return cls(1, dtype)
 
     @classmethod
     def vector(cls, *, components: int = 3, dtype: str = "float64") -> Tensor:
+        """Declare a vector port with three packed components by default."""
+
         return cls(components, dtype)
 
     @classmethod
     def tensor(cls, *, components: int = 9, dtype: str = "float64") -> Tensor:
+        """Declare a tensor port with nine packed components by default."""
+
         return cls(components, dtype)
 
 

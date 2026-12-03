@@ -45,14 +45,14 @@ void transform_values(
 }
 
 template <class Value>
-FieldStatistics reduce_values(fjord::TensorView field) {
+FieldStatistics reduce_values(fjord::TensorView field, std::uint32_t reductions) {
     const auto count = field.bytes.size() / sizeof(Value);
     if (count == 0) {
         throw std::invalid_argument("Cannot reduce an empty FoamNordic field.");
     }
     FieldStatistics result{
-        std::numeric_limits<double>::infinity(),
-        -std::numeric_limits<double>::infinity(),
+        reductions & reduce_min ? std::numeric_limits<double>::infinity() : 0.0,
+        reductions & reduce_max ? -std::numeric_limits<double>::infinity() : 0.0,
         0.0,
         static_cast<std::uint64_t>(count),
     };
@@ -62,11 +62,19 @@ FieldStatistics reduce_values(fjord::TensorView field) {
         Value value{};
         std::memcpy(&value, field.bytes.data() + index * sizeof(Value), sizeof(Value));
         const auto converted = static_cast<double>(value);
-        result.minimum = std::min(result.minimum, converted);
-        result.maximum = std::max(result.maximum, converted);
-        sum += static_cast<long double>(converted);
-        square_sum += static_cast<long double>(converted)
-                      * static_cast<long double>(converted);
+        if (reductions & reduce_min) {
+            result.minimum = std::min(result.minimum, converted);
+        }
+        if (reductions & reduce_max) {
+            result.maximum = std::max(result.maximum, converted);
+        }
+        if (reductions & reduce_mean) {
+            sum += static_cast<long double>(converted);
+        }
+        if (reductions & reduce_l2) {
+            square_sum += static_cast<long double>(converted)
+                          * static_cast<long double>(converted);
+        }
     }
     result.mean = static_cast<double>(sum / static_cast<long double>(count));
     result.l2 = std::sqrt(static_cast<double>(square_sum));
@@ -137,17 +145,17 @@ void FieldTransform::apply_in_place(fjord::MutableTensorView field) const {
     apply(field.read_only(), field);
 }
 
-FieldStatistics statistics(const fjord::TensorView& field) {
+FieldStatistics statistics(const fjord::TensorView& field, std::uint32_t reductions) {
     field.validate();
     switch (field.element) {
         case fjord::Element::float32:
-            return reduce_values<float>(field);
+            return reduce_values<float>(field, reductions);
         case fjord::Element::float64:
-            return reduce_values<double>(field);
+            return reduce_values<double>(field, reductions);
         case fjord::Element::int32:
-            return reduce_values<std::int32_t>(field);
+            return reduce_values<std::int32_t>(field, reductions);
         case fjord::Element::int64:
-            return reduce_values<std::int64_t>(field);
+            return reduce_values<std::int64_t>(field, reductions);
     }
     throw std::invalid_argument("Unsupported FoamNordic field element type.");
 }

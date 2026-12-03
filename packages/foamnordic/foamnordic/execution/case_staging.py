@@ -21,8 +21,10 @@ if TYPE_CHECKING:
 def stage_case(longship: Longship, plan: CompiledPlan) -> tuple[Path, Path]:
     """Allocate one generated run and copy its source case in isolation."""
 
-    workspace = longship.case.run_dir.expanduser().resolve()
-    runs = workspace / "runs"
+    source = longship.case.case_dir.resolve()
+    runs = (longship.case.run_dir / "runs").resolve()
+    if runs.is_relative_to(source):
+        raise ValueError("run directory must be outside the source case")
     runs.mkdir(parents=True, exist_ok=True)
     run_name = re.sub(r"[^A-Za-z0-9-]+", "-", longship.name).strip("-")
     run_name = run_name or "FoamNordic"
@@ -42,7 +44,18 @@ def stage_case(longship: Longship, plan: CompiledPlan) -> tuple[Path, Path]:
         metadata={"plan": plan.as_dict(), "plan_digest": plan.digest},
     )
     case_dir = work_dir / "case"
-    shutil.copytree(longship.case.case_dir.expanduser().resolve(), case_dir)
+
+    def previous_results(directory: str, names: list[str]) -> set[str]:
+        if (
+            Path(directory) == source
+            and "postProcessing" in names
+            and (source / "postProcessing").is_dir()
+        ):
+            return {"postProcessing"}
+        return set()
+
+    ignore = None if longship.case._copy_postprocessing else previous_results
+    shutil.copytree(source, case_dir, ignore=ignore)
     if not (case_dir / "0").exists() and (case_dir / "0.orig").is_dir():
         shutil.copytree(case_dir / "0.orig", case_dir / "0")
     return work_dir, case_dir

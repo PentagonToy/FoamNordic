@@ -2,11 +2,16 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pytest
 from foamnordic.build.compiler import compile_source
 
 import foamnordic as fno
+from foamnordic.core.native_plan import available as native_available
 
 
+@pytest.mark.skipif(
+    not native_available(), reason="nanobind extension is not installed"
+)
 def test_forest_data_and_compiled_native_match_sklearn():
     from sklearn.ensemble import ExtraTreesRegressor, RandomForestRegressor
 

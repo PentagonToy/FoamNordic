@@ -94,7 +94,7 @@ install(
     COMPONENT Development
     FILES_MATCHING PATTERN "*.hpp")
 install(
-    DIRECTORY packages/bindnordic/src/bindnordic/native/include/
+    DIRECTORY "${BINDNORDIC_SOURCE_DIR}/include/"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     COMPONENT Development
     FILES_MATCHING PATTERN "*.hpp")
@@ -110,11 +110,16 @@ install(
 install(
     FILES
         src/foamnordic/openfoam/closureHook.H
+        src/foamnordic/openfoam/solverHook.H
         src/foamnordic/openfoam/fieldBridge.H
         src/foamnordic/openfoam/fieldProgramObservation.H
         src/foamnordic/openfoam/fieldProgramSession.H
         src/foamnordic/openfoam/fjordExchange.H
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/foamnordic/openfoam
+    COMPONENT Development)
+install(
+    FILES tools/openfoam/Sdk.mk
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/foamnordic
     COMPONENT Development)
 install(
     DIRECTORY src/foamnordic/openfoam/operations/

@@ -187,12 +187,13 @@ def run_case(
         shell=shell,
         application="pimpleFoam",
         ranks=1,
-    ).initialize(mesh="blockMesh", validate_mesh=True)
+    )
+    openfoam_case.initialize(mesh="blockMesh", validate_mesh=True)
     longship = fno.Longship(
         name=label,
         case=openfoam_case,
         transforms=transforms,
-        placement=fno.Runtime.Attached(model_cpus_per_node=4),
+        scheduler=fno.Scheduler(type="local", model_cpus=4),
     )
     started = time.perf_counter()
     result = longship.launch(start_timeout=120, verbose=False).stop(timeout=180)

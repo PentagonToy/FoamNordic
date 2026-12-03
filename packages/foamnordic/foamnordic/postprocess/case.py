@@ -9,7 +9,13 @@ from typing import Any
 import numpy as np
 
 from ..core.paths import path_from
-from ._field import _Snapshot, available_times, read_case_field, select_snapshot
+from ._field import (
+    _Snapshot,
+    available_times,
+    read_case_field,
+    read_field_samples,
+    select_snapshot,
+)
 
 
 def case_path(value: Any) -> Path:
@@ -43,6 +49,45 @@ def reduced_values(values: np.ndarray) -> np.ndarray:
     if array.ndim <= 1:
         return array.reshape(-1)
     return np.linalg.norm(array.reshape(array.shape[0], -1), axis=1)
+
+
+def _statistics(paths: tuple[Path, ...]) -> dict[str, float]:
+    shape = None
+    count = 0
+    minimum, maximum = np.inf, -np.inf
+    total = squares = mean = sum_squared_deviations = 0.0
+    for path in paths:
+        samples, repeats = read_field_samples(path)
+        if shape is None:
+            shape = samples.shape[1:]
+        elif samples.shape[1:] != shape:
+            raise ValueError(f"Decomposed field {path.name!r} has incompatible shapes")
+        shard_count = len(samples) * repeats
+        if shard_count == 0:
+            continue
+        values = reduced_values(samples)
+        minimum = np.minimum(minimum, np.min(values))
+        maximum = np.maximum(maximum, np.max(values))
+        shard_total = np.sum(values) * repeats
+        total += shard_total
+        squares += np.dot(values, values) * repeats
+        shard_mean = shard_total / shard_count
+        sum_squared_deviations += np.var(values) * shard_count
+        # Merge centred moments to preserve precision when the mean is large.
+        if count:
+            delta = shard_mean - mean
+            sum_squared_deviations += delta**2 * count * shard_count / (count + shard_count)
+        count += shard_count
+        mean = total / count
+    if count == 0:
+        raise ValueError("zero-size array to reduction operation minimum which has no identity")
+    return {
+        "min": float(minimum),
+        "max": float(maximum),
+        "mean": float(mean),
+        "std": float(np.sqrt(sum_squared_deviations / count)),
+        "rms": float(np.sqrt(squares / count)),
+    }
 
 
 def display_statistics(
@@ -117,12 +162,12 @@ class Case:
         time_idx: int | None = None,
         physical_time: float | None = None,
         verbose: bool = False,
-    ) -> dict[str, float] | dict[str, dict[str, float]]:
+    ) -> dict[str, float] | dict[str, dict[str, float]] | None:
         """Calculate scalar or per-cell vector/tensor magnitude statistics.
 
-        A single field returns one metric dictionary; multiple fields return
-        dictionaries keyed by field name. ``verbose=True`` additionally
-        displays the returned values as a Hedgehogs table.
+        In quiet mode, a single field returns one metric dictionary and
+        multiple fields return dictionaries keyed by field name.
+        ``verbose=True`` displays a Hedgehogs table and returns ``None``.
         """
 
         if not isinstance(verbose, bool):
@@ -132,19 +177,13 @@ class Case:
         result: dict[str, dict[str, float]] = {}
         rows: list[list[str]] = []
         for name in names:
-            values = reduced_values(read_case_field(snapshot.field_paths(name)))
-            metrics = {
-                "min": float(np.min(values)),
-                "max": float(np.max(values)),
-                "mean": float(np.mean(values)),
-                "std": float(np.std(values)),
-                "rms": float(np.sqrt(np.mean(values**2))),
-            }
+            metrics = _statistics(snapshot.field_paths(name))
             result[name] = metrics
             if verbose:
                 rows.append([name, *(f"{value:.6e}" for value in metrics.values())])
         if verbose:
             display_statistics(f"OpenFOAM Field Statistics (t={snapshot.physical_time:g})", rows)
+            return None
         return result if len(names) > 1 else result[names[0]]
 
 

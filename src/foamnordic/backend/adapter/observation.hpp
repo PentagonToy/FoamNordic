@@ -39,6 +39,7 @@ struct ObservationSchedule {
 struct FieldObservation {
     std::string field;
     FieldStatistics values;
+    std::uint32_t reductions{reduce_all};
 };
 
 struct ObservationRecord {
@@ -58,13 +59,16 @@ class CompiledObservationPlan;
 
 class ObservationPlan {
 public:
-    ObservationPlan& observe(std::string field, ObservationSchedule schedule = {});
+    ObservationPlan& observe(
+        std::string field, ObservationSchedule schedule = {},
+        std::uint32_t reductions = reduce_all);
     [[nodiscard]] CompiledObservationPlan compile() const;
 
 private:
     struct Rule {
         std::string field;
         ObservationSchedule schedule;
+        std::uint32_t reductions;
     };
     std::vector<Rule> rules_;
 

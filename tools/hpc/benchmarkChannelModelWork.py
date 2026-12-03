@@ -97,20 +97,22 @@ def case(
         application="pimpleFoam",
         ranks=ranks,
     )
-    return declared.initialize(ranks=ranks, mesh=None, validate_mesh=True)
+    declared.initialize(validate_mesh=True)
+    return declared
 
 
-def scheduler(options: argparse.Namespace, *, coupled: bool) -> fno.Slurm:
+def scheduler(options: argparse.Namespace, *, coupled: bool) -> fno.Scheduler:
     model = (
-        fno.Slurm.model(cpus_per_task=options.model_cpus, mem_per_cpu="2G")
+        fno.Scheduler.Model(cpus_per_task=options.model_cpus, mem_per_cpu="2G")
         if coupled
         else None
     )
-    return fno.Slurm(
+    return fno.Scheduler(
+        type="slurm",
         account=options.account,
         partition=options.partition,
         time=options.time,
-        openfoam=fno.Slurm.openfoam(
+        openfoam=fno.Scheduler.OpenFOAM(
             nodes=1,
             ntasks=options.ranks,
             cpus_per_task=1,

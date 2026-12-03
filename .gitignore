@@ -52,3 +52,4 @@ tutorials/foamnordic_tutorials/**/output/
 # Documentation output
 /site/
 /.sources/
+/docs/issue.md

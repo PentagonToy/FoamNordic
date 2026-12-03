@@ -86,6 +86,8 @@ template <class Integer>
     for (const auto& field : record.fields) {
         write_integer<std::uint32_t>(
             frame, offset, static_cast<std::uint32_t>(field.field.size()));
+        // Older v3 frames left this word zero and carried all reductions.
+        write_integer<std::uint32_t>(frame, offset + 4, field.reductions);
         write_integer<std::uint64_t>(
             frame, offset + 8, std::bit_cast<std::uint64_t>(field.values.minimum));
         write_integer<std::uint64_t>(
@@ -126,6 +128,10 @@ template <class Integer>
             throw std::runtime_error("Truncated FoamNordic observation field.");
         }
         const auto name_size = read_integer<std::uint32_t>(frame, offset);
+        const auto reductions = read_integer<std::uint32_t>(frame, offset + 4);
+        if ((reductions & ~std::uint32_t{reduce_all}) != 0) {
+            throw std::runtime_error("Invalid FoamNordic observation reductions.");
+        }
         FieldStatistics values{
             std::bit_cast<double>(read_integer<std::uint64_t>(frame, offset + 8)),
             std::bit_cast<double>(read_integer<std::uint64_t>(frame, offset + 16)),
@@ -143,7 +149,7 @@ template <class Integer>
             name_size,
             name.begin());
         offset += name_size;
-        record.fields.push_back({std::move(name), values});
+        record.fields.push_back({std::move(name), values, reductions ? reductions : reduce_all});
     }
     if (offset != frame.size()) {
         throw std::runtime_error("FoamNordic observation frame has trailing data.");

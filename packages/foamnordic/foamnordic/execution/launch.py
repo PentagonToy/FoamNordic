@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from bindnordic.models.artifact import load as load_artifact
 
+from ..core.native_plan import model_thread_budgets
 from .case import PreparedProgram, prepare_case
 from .case_validation import validate_case
 from .mpi import discover_mpi_policy
@@ -221,21 +222,26 @@ def _host_command(
         raise RuntimeError("a model-backed field program is required")
     selected_artifact = prepared.artifact or program.artifact
     assert selected_artifact is not None
-    artifact = selected_artifact.expanduser().resolve()
-    metadata = _artifact_metadata(artifact)
-    model_format = str(metadata["format"])
-    manifest_inputs = tuple(str(item[0]) for item in metadata["inputs"])
-    manifest_outputs = tuple(str(item[0]) for item in metadata["outputs"])
-    if manifest_inputs != tuple(program.inputs):
-        raise ValueError(
-            "field-program input order does not match its FNOM manifest: "
-            f"{tuple(program.inputs)!r} != {manifest_inputs!r}"
-        )
-    if manifest_outputs != tuple(program.outputs):
-        raise ValueError(
-            "field-program output order does not match its FNOM manifest: "
-            f"{tuple(program.outputs)!r} != {manifest_outputs!r}"
-        )
+    contract = prepared.model_contract
+    if contract is None:
+        artifact = selected_artifact.expanduser().resolve()
+        metadata = _artifact_metadata(artifact)
+        model_format = str(metadata["format"])
+        manifest_inputs = tuple(str(item[0]) for item in metadata["inputs"])
+        manifest_outputs = tuple(str(item[0]) for item in metadata["outputs"])
+        if manifest_inputs != tuple(program.inputs):
+            raise ValueError(
+                "field-program input order does not match its FNOM manifest: "
+                f"{tuple(program.inputs)!r} != {manifest_inputs!r}"
+            )
+        if manifest_outputs != tuple(program.outputs):
+            raise ValueError(
+                "field-program output order does not match its FNOM manifest: "
+                f"{tuple(program.outputs)!r} != {manifest_outputs!r}"
+            )
+    else:
+        artifact = contract.path
+        model_format = contract.format
     executable: list[object]
     if model_format == "onnx":
         executable = [_worker(longship)]
@@ -262,7 +268,7 @@ def _host_command(
         values.extend(("--key", program.key.to_json()))
     if receive_memory_bytes is not None:
         values.extend(("--receive-bytes", str(receive_memory_bytes)))
-    if longship.placement.data_path == "uds":
+    if longship.data_path == "uds":
         values.append("--no-shm")
     # ModelHost is a FoamNordic backend process, not an OpenFOAM
     # application.  In particular, wrapping it with OpenFOAM.app on macOS
@@ -283,7 +289,9 @@ def _host_group_command(
 ) -> tuple[tuple[str, ...], tuple[Path, ...]]:
     if host_cpus < 1:
         raise ValueError("host_cpus must be positive")
-    thread_budgets = (host_cpus,) * len(prepared)
+    names = tuple(item.program.name for item in prepared)
+    budgets = model_thread_budgets(longship, names, host_cpus)
+    thread_budgets = (budgets[name] for name in names)
     commands = [
         (
             _host_command(
@@ -318,23 +326,20 @@ def _host_group_command(
             programs.append(list(command[3:]))
         else:
             programs.append(list(command[1:]))
-            if len(command) >= 3:
-                metadata = _artifact_metadata(Path(command[2]))
-                if str(metadata["format"]) == "onnx":
-                    prefix = Path(command[0]).resolve().parent.parent
-                    candidates = (
-                        prefix / "lib/libfoamnordic_onnx_connector.dylib",
-                        prefix / "lib/libfoamnordic_onnx_connector.so",
-                        prefix / "lib64/libfoamnordic_onnx_connector.so",
-                    )
-                    plugin = next((path for path in candidates if path.is_file()), None)
-                    if plugin is None:
-                        raise RuntimeError(
-                            "The ONNX connector plugin is unavailable; rebuild the "
-                            "active FoamNordic runtime."
-                        )
-                    if str(plugin) not in plugins:
-                        plugins.append(str(plugin))
+            prefix = Path(command[0]).resolve().parent.parent
+            candidates = (
+                prefix / "lib/libfoamnordic_onnx_connector.dylib",
+                prefix / "lib/libfoamnordic_onnx_connector.so",
+                prefix / "lib64/libfoamnordic_onnx_connector.so",
+            )
+            plugin = next((path for path in candidates if path.is_file()), None)
+            if plugin is None:
+                raise RuntimeError(
+                    "The ONNX connector plugin is unavailable; rebuild the "
+                    "active FoamNordic runtime."
+                )
+            if str(plugin) not in plugins:
+                plugins.append(str(plugin))
     aggregate = internal_path(work_dir, "programs.ready")
     configuration = internal_path(work_dir, "host-programs.json")
     configuration.write_text(
@@ -342,6 +347,7 @@ def _host_group_command(
             {
                 "programs": programs,
                 "capacity_units": host_cpus,
+                "library_threads": min(budgets.values()),
                 "ready_files": [str(item.ready) for item in prepared],
                 "aggregate_ready": str(aggregate),
                 "connector_plugins": plugins,
@@ -417,7 +423,7 @@ def launch(
         raise ValueError("profile_every must not be negative")
     if receive_memory_bytes is not None and receive_memory_bytes < 1:
         raise ValueError("receive_memory_bytes must be positive")
-    validate_case(longship)
+    model_contracts = validate_case(longship)
     plan = longship.compile()
     runtime = plan.as_dict()["runtime"]
     integration_library = (
@@ -429,6 +435,7 @@ def launch(
         integration_library,
         verbose=verbose,
         profile_every=profile_every,
+        model_contracts=model_contracts,
     )
     resident_programs = tuple(
         item for item in prepared if item.native_program is None
@@ -442,7 +449,8 @@ def launch(
         from ..build.generations import pin
 
         return (pin(generation, str(work_dir)),)
-    local = longship.scheduler is None
+    scheduler = longship._slurm_scheduler
+    local = scheduler is None
     solver = _solver_command(
         longship,
         case_dir,
@@ -462,12 +470,12 @@ def launch(
         if resident_programs
         else (None, ())
     )
-    if host is not None and longship.scheduler is not None:
+    if host is not None and scheduler is not None:
         host, ready_files = _multi_node_host_command(
             host,
             ready_files,
             work_dir,
-            longship.scheduler.nodes,
+            scheduler.nodes,
         )
 
     if local and host is None:
@@ -517,7 +525,7 @@ def launch(
     )
     wrapper = write_submission_wrapper(work_dir, batch)
     longship_log, host_log, solver_log = sailing_paths(work_dir, longship.name)
-    assert longship.scheduler is not None
+    assert scheduler is not None
     return launch_process(
         (wrapper,),
         work_dir=work_dir,
@@ -528,7 +536,7 @@ def launch(
         plan_digest=plan.digest,
         name=longship.name,
         job_file=internal_path(work_dir, "job.id"),
-        partition=longship.scheduler.partition or "auto",
+        partition=scheduler.partition or "auto",
         force_cancel=lambda: force_cancel(work_dir),
         observation_sources=longship.case.ranks,
         environment=_submission_environment(longship),

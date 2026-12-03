@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import re
 import subprocess
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bindnordic.openfoam import OpenFOAMDecodeError
+from bindnordic.openfoam import FoamField, OpenFOAMDecodeError, read_field_metadata
 from bindnordic.openfoam import read_field as read_openfoam_field
 
 from ..execution.shell import quote_command, toolchain_shell
@@ -36,59 +35,51 @@ class Field:
     path: Path
 
 
-def _expanded(path: Path, toolchain: _Toolchain) -> Path | None:
-    if not _NATIVE_DIRECTIVE.search(path.read_bytes()):
-        return None
+def _expanded(path: Path, toolchain: _Toolchain) -> bytes:
     command = quote_command(("foamDictionary", path, "-expand"))
     result = subprocess.run(
         toolchain_shell(toolchain, command),
         check=False,
         capture_output=True,
-        text=True,
     )
     if result.returncode != 0:
-        message = result.stderr.strip() or result.stdout.strip()
+        message = (result.stderr.strip() or result.stdout.strip()).decode(errors="replace")
         raise RuntimeError(f"foamDictionary failed to expand {path}: {message}")
-    temporary = tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        prefix="foamnordic-",
-        suffix=f"-{path.name}",
-        delete=False,
-    )
-    try:
-        temporary.write(result.stdout)
-    finally:
-        temporary.close()
-    return Path(temporary.name)
+    return result.stdout
 
 
-def read_field(path: PathInput, toolchain: _Toolchain) -> Field | None:
+def read_field(
+    path: PathInput,
+    toolchain: _Toolchain,
+    *,
+    raw: bytes | None = None,
+    metadata_only: bool = False,
+) -> Field | None:
     """Read one OpenFOAM field, expanding native directives when necessary."""
 
     field_path = path_from(path).resolve()
     if not field_path.is_file():
         raise FileNotFoundError(f"OpenFOAM dictionary was not found: {field_path}")
-    temporary = _expanded(field_path, toolchain)
+    raw = field_path.read_bytes() if raw is None else raw
+    if _NATIVE_DIRECTIVE.search(raw):
+        raw = _expanded(field_path, toolchain)
     try:
-        value = read_openfoam_field(temporary or field_path)
+        reader = read_field_metadata if metadata_only else read_openfoam_field
+        value = reader(field_path, raw=raw)
     except OpenFOAMDecodeError:
         return None
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
     return Field(
         name=value.name,
         field_class=value.field_class,
         dimensions=value.dimensions,
-        internal_value=value.values,
+        internal_value=value.values if isinstance(value, FoamField) else None,
         boundary_names=value.boundaries,
         path=field_path,
     )
 
 
 def read_case_fields(
-    time_directory: PathInput, toolchain: _Toolchain
+    time_directory: PathInput, toolchain: _Toolchain, *, metadata_only: bool = False
 ) -> tuple[dict[str, Field], tuple[str, ...]]:
     """Discover valid fields in an OpenFOAM time directory."""
 
@@ -101,10 +92,11 @@ def read_case_fields(
         if not field_path.is_file():
             continue
         with field_path.open("rb") as stream:
-            header = stream.read(65536)
-        if b"FoamFile" not in header:
-            continue
-        field = read_field(field_path, toolchain)
+            if b"FoamFile" not in stream.read(65536):
+                continue
+            stream.seek(0)
+            raw = stream.read()
+        field = read_field(field_path, toolchain, raw=raw, metadata_only=metadata_only)
         if field is None:
             continue
         fields[field.name] = field

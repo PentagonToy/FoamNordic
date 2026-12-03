@@ -11,7 +11,6 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 #include "ExternalNutFjord.H"
-#include "operations/frame.H"
 
 namespace Foam
 {
@@ -22,16 +21,11 @@ template<class BasicTurbulenceModel>
 void
 externalNutFjord<BasicTurbulenceModel>::correctNut()
 {
-    static_cast<void>(closure_->invoke(
-        this->mesh_,
-        this->runTime_,
-        [this](foamNordic::operations::OperationFrame& frame)
-        {
-            frame.bind("delta", this->delta());
-        }
-    ));
-
-    this->nut_.correctBoundaryConditions();
+    const volScalarField& filterWidth = this->delta();
+    closure_.correct([&](auto& fields)
+    {
+        fields.alias("delta", filterWidth);
+    });
     BasicTurbulenceModel::correctNut();
 }
 
@@ -56,11 +50,7 @@ externalNutFjord<BasicTurbulenceModel>::externalNutFjord(
         transport,
         propertiesName
     ),
-    closure_(
-        std::make_unique<foamNordic::ClosureHook>(
-            this->coeffDict_.subDict("foamNordicClosure")
-        )
-    )
+    closure_(this->mesh_, this->coeffDict_, "foamNordicClosure")
 {
     if (type == typeName)
     {

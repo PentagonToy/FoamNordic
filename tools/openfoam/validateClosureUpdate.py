@@ -87,15 +87,16 @@ def launch(
         shell=shell,
         application="foamnordicClosureUpdateProbe",
         ranks=1,
-        integration=fno.OpenFOAM.DictionaryTemplate(
+        template=fno.OpenFOAM.Template(
             source=template,
             destination="system/closureUpdateProperties",
         ),
-    ).initialize(mesh="blockMesh", validate_mesh=True)
+    )
+    case.initialize(mesh="blockMesh", validate_mesh=True)
     return fno.Longship(
         case=case,
         closures=(program,),
-        placement=fno.Runtime.Attached(model_cpus_per_node=4),
+        scheduler=fno.Scheduler(type="local", model_cpus=4),
     ).launch(start_timeout=120, verbose=False).stop(timeout=180)
 
 

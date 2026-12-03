@@ -20,7 +20,7 @@ stateDiagram-v2
 
 | Stage | Operation | Durable output |
 | --- | --- | --- |
-| Declaration | Assemble case, programmes, observations, placement and scheduler | Python declarations |
+| Declaration | Assemble case, programmes, observations, transport and scheduler | Python declarations |
 | Compilation | Validate contracts and create the deterministic plan digest | Compiled plan |
 | Preparation | Copy the case, render dictionaries and run requested mesh checks | Isolated run directory |
 | Launch | Start the local supervisor or submit one Slurm allocation | `Runtime.Run` |

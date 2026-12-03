@@ -209,12 +209,14 @@ def joblib_evaluator(
     input_names: tuple[str, ...] | None = None,
     input_format: str = "numpy",
     object_evaluator: Callable[[object], Callable[..., object] | None] | None = None,
+    library_threads: int | None = None,
 ):
     if input_format not in {"numpy", "pandas", "polars"}:
         raise ValueError("model input format must be numpy, pandas, or polars")
     if input_format != "numpy" and not input_names:
         raise ValueError("named model input formats require input names")
-    threads = configure_model_threads(threads)
+    if library_threads is None:
+        threads = configure_model_threads(threads)
     _activate_joblib_runtime(runtime)
     try:
         import joblib
@@ -235,7 +237,9 @@ def joblib_evaluator(
     try:
         from threadpoolctl import threadpool_limits
 
-        threadpool_limiter = threadpool_limits(limits=threads)
+        threadpool_limiter = threadpool_limits(
+            limits=threads if library_threads is None else library_threads
+        )
     except ImportError:
         threadpool_limiter = None
     predict = getattr(model, "predict", None)
@@ -412,8 +416,10 @@ def equinox_evaluator(
     *,
     key_factory: Callable[[int, int], object] | None = None,
     threads: int = 1,
+    library_threads: int | None = None,
 ):
-    configure_model_threads(threads)
+    if library_threads is None:
+        configure_model_threads(threads)
     try:
         import cloudpickle
         import jax

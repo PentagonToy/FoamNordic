@@ -8,20 +8,24 @@ from ..contracts import adapter_contract
 from ..core.expressions import FieldExpression
 from ..core.layout import FieldLayout
 from ..models import load as load_model
+from ..models.artifact import FnomArtifact
 from .openfoam_layouts import expression_layout, output_layout
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from ..core.spec import Closure, Longship, Transform
 
 
-def validate_case(longship: Longship) -> None:
+def validate_case(longship: Longship) -> dict[str, FnomArtifact]:
     closures = longship.closure_programs
     programs = longship.field_programs
-    if len(longship.closures) > 1:
+    if len(closures) > 1 and longship.case.template is None:
         raise NotImplementedError(
-            "one solver closure may be active at a time; use multiple Transform "
-            "programs for independent field exchanges"
+            "multiple solver closures require a custom OpenFOAM integration template"
         )
+    if any(program.native_program is not None for program in closures[1:]):
+        raise ValueError("additional solver closures require resident operators")
     unsupported = next(
         (
             transform
@@ -59,33 +63,42 @@ def validate_case(longship: Longship) -> None:
             raise NotImplementedError(
                 "pure OpenFOAM observation requires the forthcoming function-object hook"
             )
-        return
+        return {}
+    manifests: dict[Path, FnomArtifact] = {}
+    contracts: dict[str, FnomArtifact] = {}
     for program in programs:
-        if program.artifact is not None and not program.artifact.expanduser().is_file():
-            raise FileNotFoundError(
-                f"field-program artifact does not exist: {program.artifact}"
-            )
-        if program.artifact is not None:
-            _validate_model_contract(longship, program)
+        if program.artifact is None:
+            continue
+        path = program.artifact.expanduser().resolve()
+        if path not in manifests:
+            if not path.is_file():
+                raise FileNotFoundError(
+                    f"field-program artifact does not exist: {program.artifact}"
+                )
+            manifests[path] = load_model(path)
+        manifest = manifests[path]
+        _validate_model_contract(longship, program, manifest)
+        contracts[program.name] = manifest
     if (
-        longship.case.integration is None
+        longship.case.template is None
         and closures
         and closures[0].name == "kEqnFjord"
         and not (initial / "k").is_file()
     ):
         raise FileNotFoundError("kEqnFjord requires a source-case 0/k field")
-    if longship.placement.data_path not in {"auto", "shm", "uds"}:
+    if longship.data_path not in {"auto", "shm", "uds"}:
         raise NotImplementedError(
             "attached launch currently supports auto, shm, and uds; central UCX "
             "remains an explicit HPC validation topology"
         )
+    return contracts
 
 
-def _validate_model_contract(longship: Longship, program: Closure | Transform) -> None:
+def _validate_model_contract(
+    longship: Longship, program: Closure | Transform, manifest: FnomArtifact
+) -> None:
     """Match FNOM names and packed widths to the selected OpenFOAM bindings."""
 
-    assert program.artifact is not None
-    manifest = load_model(program.artifact)
     if program.operator.kind == "table" and manifest.format != "table":
         raise ValueError(
             f"{program.name} uses Operator.table, but its FNOM format is "
@@ -102,9 +115,9 @@ def _validate_model_contract(longship: Longship, program: Closure | Transform) -
     )
     for label, ports, bindings in declared:
         names = tuple(port.name for port in ports)
-        if set(names) != set(bindings) or len(names) != len(bindings):
+        if tuple(bindings) != names:
             raise ValueError(
-                f"{program.name} {label} do not match its FNOM contract: "
+                f"{program.name} {label} do not match its ordered FNOM contract: "
                 f"{tuple(bindings)!r} != {names!r}"
             )
         for port in ports:
@@ -178,7 +191,7 @@ def _validate_observation_fields(longship: Longship) -> None:
     }
     available = {
         name
-        for name, metadata in longship.case.fields.items()
+        for name, metadata in longship.case._layout_fields().items()
         if metadata.field_class in supported_classes
     }
     for closure in longship.closure_programs:

@@ -11,7 +11,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <iostream>
@@ -51,35 +50,6 @@ std::vector<double> values_of(const foamnordic::fjord::Tensor& tensor) {
     std::vector<double> values(tensor.bytes.size() / sizeof(double));
     std::memcpy(values.data(), tensor.bytes.data(), tensor.bytes.size());
     return values;
-}
-
-void test_rune_codec() {
-    const std::array<double, 6> values{0.5, 1.5, 2.5, 3.5, 4.5, 5.5};
-    const TensorView original{
-        "U", Element::float64, {2, 3}, foamnordic::fjord::as_bytes(std::span(values)),
-        17, 0.125, 9, 12};
-
-    const auto frame = foamnordic::fjord::encode_tensor(original);
-    const auto decoded = foamnordic::fjord::decode_tensor(frame);
-
-    require(decoded.name == "U", "Rune did not preserve the tensor name.");
-    require(decoded.element == Element::float64, "Rune did not preserve the element type.");
-    require(
-        decoded.shape == std::vector<std::uint64_t>{2, 3},
-        "Rune did not preserve the tensor shape.");
-    require(decoded.time_index == 17, "Rune did not preserve the time index.");
-    require(
-        decoded.solver_time_index == 9,
-        "Rune did not preserve the solver time index.");
-    require(
-        decoded.topology_generation == 12,
-        "Rune did not preserve the topology generation.");
-    require(
-        std::abs(decoded.physical_time - 0.125) < 1.0e-15,
-        "Rune did not preserve physical time.");
-    require(
-        values_of(decoded) == std::vector<double>(values.begin(), values.end()),
-        "Rune did not preserve tensor values.");
 }
 
 void test_upgrade_control_codec() {
@@ -129,6 +99,8 @@ void test_harbor_round_trip() {
             foamnordic::fjord::as_bytes(std::span<const double>(values)),
             input.time_index,
             input.physical_time,
+            input.solver_time_index,
+            input.topology_generation,
         };
         worker.send(output);
     });
@@ -136,13 +108,22 @@ void test_harbor_round_trip() {
     const std::array<double, 6> velocity{0.5, 1.5, 2.5, 3.5, 4.5, 5.5};
     const TensorView input{
         "U", Element::float64, {2, 3}, foamnordic::fjord::as_bytes(std::span(velocity)),
-        41, 0.25};
+        41, 0.25, 9, 12};
     client.send(input);
     const auto output = client.receive();
     exchange.join();
 
     require(output.name == "U", "Harbor did not preserve the tensor name.");
-    require(output.time_index == 41, "Harbor did not preserve the time index.");
+    require(output.element == input.element, "Harbor did not preserve the element type.");
+    require(output.shape == input.shape, "Harbor did not preserve the tensor shape.");
+    require(output.time_index == input.time_index, "Harbor did not preserve the exchange index.");
+    require(output.physical_time == input.physical_time, "Harbor did not preserve physical time.");
+    require(
+        output.solver_time_index == input.solver_time_index,
+        "Harbor did not preserve solver time index.");
+    require(
+        output.topology_generation == input.topology_generation,
+        "Harbor did not preserve topology generation.");
     require(
         values_of(output) == std::vector<double>{1.0, 3.0, 5.0, 7.0, 9.0, 11.0},
         "Harbor round-trip values are incorrect.");
@@ -466,7 +447,6 @@ void test_shm_stream_accepts_dynamic_payload_sizes() {
 }  // namespace
 
 int main() {
-    test_rune_codec();
     test_upgrade_control_codec();
     test_harbor_round_trip();
     test_session_negotiation();

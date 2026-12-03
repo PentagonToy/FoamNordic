@@ -1,6 +1,8 @@
 # Verification
 
-Select checks by the boundaries changed. Run portable checks locally first. Use Roihu for Linux, MPI, UCX, Slurm, multiple nodes or GH200 checks. The [OpenFOAM compatibility table](../../README.md#openfoam-compatibility) records the tested releases, platforms and workflows.
+Run the relevant portable checks first. Use Roihu for Linux, MPI, UCX, Slurm, multi-node or GH200 checks.
+
+The [OpenFOAM compatibility table](../../README.md#openfoam-compatibility) lists tested releases and platforms. For Foundation 14, the Linux checks ran the airFoil2D and channel395 tutorials. The Apple Silicon checks covered native build and loading.
 
 ## Verification ladder
 

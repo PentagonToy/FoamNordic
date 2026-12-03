@@ -40,8 +40,8 @@ All `Math` functions return the native result type of their operands: NumPy inpu
 | Elementwise | `abs(x)`, `sqrt(x)`, `square(x)` | `sqrt` requires a non-negative numerical value or scalar field expression |
 | Elementwise | `exp(x)`, `expm1(x)`, `log(x)`, `log1p(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `tanh(x)` | Resident path |
 | Bounds and selection | `maximum(a, b)`, `minimum(a, b)`, `clip(x, minimum=None, maximum=None)`, `where(condition, when_true, when_false)` | At least one `clip` bound is required |
-| Reduction | `sum(x, axis=None, keepdims=False)`, `mean(...)`, `min(...)`, `max(...)` | Resident path |
-| Layout | `reshape(x, shape)`, `transpose(x, axes=None)`, `stack(values, axis=0)`, `concatenate(values, axis=0)` | `stack` and `concatenate` require a non-empty iterable |
+| Reduction | `sum(x, *, axis=None, keepdims=False)`, `mean(...)`, `min(...)`, `max(...)` | Resident path |
+| Layout | `reshape(x, shape)`, `transpose(x, axes=None)`, `stack(values, *, axis=0)`, `concatenate(values, *, axis=0)` | `stack` and `concatenate` require a non-empty iterable |
 | Tensor algebra | `einsum(subscripts, *operands)`, `matmul(a, b)`, `dot(a, b)`, `ddot(a, b)`, `outer(a, b)`, `trace(A)`, `mag(x)`, `symm(A)`, `dev(A)` | Native patterns are listed above |
 
 `fno.Math.outer(a, b)` maps two vector fields to a tensor field, and `fno.Math.trace(A)` maps a tensor field to a scalar field. `fno.Context.delta_time()` reads the active OpenFOAM time-step size at the invocation boundary.
@@ -249,7 +249,7 @@ def perturb(velocity, *, key):
     return {"velocity": velocity * scale + noise}
 ```
 
-Reusing a key repeats a draw; split keys for independent draws. Distributions are `uniform`, `normal`, `integers` and `bernoulli`.
+A `Random.Key` stores `entropy`, its derivation `path` and a rank `scope`. Create one with `Random.key(seed)`. Reusing a key repeats a draw; split keys for independent draws. Distributions are `uniform`, `normal`, `integers` and `bernoulli`.
 
 `scope="global"` shares an invocation key across ranks; `scope="rank"` folds in the negotiated rank. `to_jax()` creates a JAX key. Reproducibility holds within each backend, not bit-for-bit across NumPy and JAX.
 

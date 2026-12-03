@@ -12,6 +12,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
+from bindnordic.models.artifact import _write_bundle
 from foamnordic.core.native_plan import available as native_available
 from foamnordic.execution.case import (
     PreparedProgram,
@@ -19,6 +20,7 @@ from foamnordic.execution.case import (
     _socket_path,
     prepare_case,
 )
+from foamnordic.execution.case_staging import stage_case
 from foamnordic.execution.case_validation import validate_case
 from foamnordic.execution.function_artifact import (
     package_function as _package_function,
@@ -56,7 +58,7 @@ def write_mesh(case: Path) -> None:
 
 
 def example_longship() -> fno.Longship:
-    case = fno.openfoam.Case(
+    case = fno.OpenFOAM.Case(
         case_dir=Path("/cases/cavity"),
         run_dir=Path("/runs/cavity"),
         of_cmd="openfoam/2512",
@@ -65,16 +67,16 @@ def example_longship() -> fno.Longship:
     )
     closure = fno.Closure(
         name="kEqnFjord",
-        artifact=Path("/models/kEqnFjord.fnom"),
+        operator=fno.Operator.model(Path("/models/kEqnFjord.fnom")),
         inputs={
-            "k": fno.field("k"),
-            "velocity_grad": fno.grad("U"),
-            "filter_width": fno.filter_width(),
+            "k": fno.Field("k"),
+            "velocity_grad": fno.Field.grad("U"),
+            "filter_width": fno.Field.delta(),
         },
         outputs={
-            "eddy_viscosity": fno.field("nut"),
-            "k_production": fno.field("kProduction"),
-            "k_dissipation_coeff": fno.field("kDissipationCoeff"),
+            "eddy_viscosity": fno.Field("nut"),
+            "k_production": fno.Field("kProduction"),
+            "k_dissipation_coeff": fno.Field("kDissipationCoeff"),
         },
     )
     observation = fno.Observe(
@@ -86,12 +88,13 @@ def example_longship() -> fno.Longship:
         case=case,
         closures=(closure,),
         observations=(observation,),
-        placement=fno.Attached(data_path="ucx"),
-        scheduler=fno.Slurm(
+        data_path="ucx",
+        scheduler=fno.Scheduler(
+            type="slurm",
             account="project_example",
             partition="small",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(nodes=1, ntasks=2),
+            openfoam=fno.Scheduler.OpenFOAM(nodes=1, ntasks=2),
         ),
     )
 
@@ -110,7 +113,11 @@ def test_local_model_cpu_budget_is_detected_automatically(mocker) -> None:
         value = local.compile().as_dict()
     finally:
         mocker.stop(_mock_patch_1)
-    assert value["placement"]["model_cpus_per_node"] == "auto"
+    assert value["data_path"] == "auto"
+    assert "placement" not in value
+    parameters = inspect.signature(fno.Longship).parameters
+    assert parameters["data_path"].default == "auto"
+    assert "placement" not in parameters
     assert value["runtime"]["host_cpus_per_task"] == 5
     assert value["runtime"]["allocation_cpus_per_node"] == 7
 
@@ -118,12 +125,41 @@ def test_local_model_cpu_budget_is_detected_automatically(mocker) -> None:
 def test_local_model_cpu_budget_can_be_overridden(monkeypatch) -> None:
     monkeypatch.setattr("foamnordic.core.native_plan.local_cpu_budget", lambda: 8)
     example = example_longship()
+    scheduler = fno.Scheduler(
+        type="local",
+        model_cpus=3,
+        account="ignored account",
+        partition="ignored partition",
+        time="ignored time",
+        openfoam=fno.Scheduler.OpenFOAM(nodes=2, ntasks=16),
+        model=fno.Scheduler.Model(cpus_per_task=7, mem_per_cpu="2G"),
+    )
     local = fno.Longship(
         case=example.case,
         closures=example.closures,
-        placement=fno.Attached(model_cpus_per_node=3),
+        scheduler=scheduler,
+        data_path="uds",
     )
-    assert local.compile().as_dict()["runtime"]["host_cpus_per_task"] == 3
+    plan = local.compile().as_dict()
+    assert plan["scheduler"] == {"kind": "local", "model_cpus": 3}
+    assert plan["runtime"]["solver_tasks"] == example.case.ranks
+    assert plan["runtime"]["allocation_nodes"] == 1
+    assert plan["runtime"]["host_cpus_per_task"] == 3
+    assert plan["runtime"]["placement"]["data_path"] == "uds"
+
+
+def test_scheduler_uses_cpu_budget_for_the_selected_execution_mode() -> None:
+    with pytest.raises(ValueError, match="scheduler type"):
+        fno.Scheduler(type="invalid")
+    with pytest.raises(ValueError, match="model_cpus"):
+        fno.Scheduler(type="local", model_cpus=0)
+    with pytest.raises(ValueError, match="Use Scheduler.Model"):
+        fno.Scheduler(
+            type="slurm",
+            time="00:05:00",
+            openfoam=fno.Scheduler.OpenFOAM(nodes=1, ntasks=1),
+            model_cpus=4,
+        )
 
 
 def test_missing_mesh_has_actionable_initialization_error() -> None:
@@ -177,6 +213,68 @@ def test_validate_case_canonicalizes_symlinked_case_root() -> None:
         validate_case(fno.Longship(case=case))
 
 
+def test_staging_rejects_runs_symlink_into_source(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "runs").symlink_to(source, target_is_directory=True)
+    longship = fno.Longship(case=fno.OpenFOAM.Case(case_dir=source, run_dir=workspace))
+    with pytest.raises(ValueError, match="outside the source case"):
+        prepare_case(longship, longship.compile())
+    assert not list(source.iterdir())
+
+
+@pytest.mark.parametrize("copy_postprocessing", [True, False])
+def test_staging_can_omit_previous_results_without_losing_restart_files(
+    tmp_path: Path, copy_postprocessing: bool
+) -> None:
+    source = tmp_path / "source"
+    previous_result = "postProcessing/probes/1/U"
+    required = ("constant/polyMesh/owner", "2/U", "processor0/2/U", "system/postProcessing/include")
+    for relative in (*required, previous_result):
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(relative, encoding="utf-8")
+    case = fno.OpenFOAM.Case(case_dir=source, run_dir=tmp_path / "workspace")
+    case.initialize(copy_postprocessing=copy_postprocessing)
+    longship = fno.Longship(case=case)
+
+    _, staged = stage_case(longship, longship.compile())
+
+    assert (staged / previous_result).exists() is copy_postprocessing
+    assert (source / previous_result).is_file()
+    assert all((staged / relative).read_text() == relative for relative in required)
+
+
+def test_launch_rejects_reordered_model_inputs_before_staging(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    (source / "0").mkdir(parents=True)
+    (source / "constant").mkdir()
+    (source / "system").mkdir()
+    for name in ("controlDict", "fvSchemes", "fvSolution"):
+        (source / "system" / name).touch()
+    payload = tmp_path / "model.joblib"
+    payload.write_bytes(b"fixture")
+    artifact = tmp_path / "model.fnom"
+    _write_bundle(
+        artifact, payload, "model", "joblib", [("x", 1), ("y", 1)], [("result", 1)]
+    )
+    run_dir = tmp_path / "workspace"
+    program = fno.Closure(
+        name="model",
+        operator=fno.Operator.model(artifact),
+        inputs={"y": fno.Field("p"), "x": fno.Field("p")},
+        outputs={"result": fno.Field("p")},
+    )
+    longship = fno.Longship(
+        case=fno.OpenFOAM.Case(case_dir=source, run_dir=run_dir), closures=(program,)
+    )
+    with pytest.raises(ValueError, match="inputs do not match its ordered FNOM contract"):
+        longship.launch()
+    assert not run_dir.exists()
+
+
 def test_block_mesh_initialization_precedes_validation() -> None:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -186,7 +284,8 @@ def test_block_mesh_initialization_precedes_validation() -> None:
         case = fno.OpenFOAM.Case(
             case_dir=case_root,
             run_dir=root / "runs",
-        ).initialize(mesh="blockMesh", validate_mesh=True)
+        )
+        case.initialize(mesh="blockMesh", validate_mesh=True)
 
         commands = _mesh_commands(fno.Longship(case=case), case_root)
 
@@ -213,7 +312,8 @@ def test_mesh_preparation_reports_compact_progress(mocker) -> None:
             name="pitzDaily",
             case_dir=source,
             run_dir=root / "runs",
-        ).initialize(mesh="blockMesh", validate_mesh=True)
+        )
+        case.initialize(mesh="blockMesh", validate_mesh=True)
         longship = fno.Longship(case=case)
         output = io.StringIO()
         _mock_patch_2 = mocker.patch(
@@ -378,7 +478,7 @@ def test_runtime_socket_path_stays_short_for_long_scratch_workspaces() -> None:
 
 
 def test_slurm_uses_native_scheduler_vocabulary() -> None:
-    parameters = inspect.signature(fno.Slurm).parameters
+    parameters = inspect.signature(fno.Scheduler).parameters
     assert "openfoam" in parameters
     assert "model" in parameters
     assert "ntasks" not in parameters
@@ -388,30 +488,32 @@ def test_slurm_uses_native_scheduler_vocabulary() -> None:
     assert "solver_tasks_per_node" not in parameters
     assert "solver_cpus_per_task" not in parameters
 
-    openfoam = inspect.signature(fno.Slurm.openfoam).parameters
+    openfoam = inspect.signature(fno.Scheduler.OpenFOAM).parameters
     assert tuple(openfoam) == ("nodes", "ntasks", "cpus_per_task", "mem_per_cpu")
-    model = inspect.signature(fno.Slurm.model).parameters
+    model = inspect.signature(fno.Scheduler.Model).parameters
     assert tuple(model) == (
         "cpus_per_task",
         "mem_per_cpu",
         "gres_model",
         "gres_count",
+        "threads",
     )
     assert "ranks" not in openfoam
-    assert "ntasks_per_node" not in fno.Slurm.model(cpus_per_task=2).to_plan()
-    assert "openfoam" in dir(fno.Slurm)
-    assert "model" in dir(fno.Slurm)
+    assert "ntasks_per_node" not in fno.Scheduler.Model(cpus_per_task=2).to_plan()
+    assert "OpenFOAM" in dir(fno.Scheduler)
+    assert "Model" in dir(fno.Scheduler)
+    assert not hasattr(fno, "Slurm")
 
 
 def test_slurm_model_gres_requires_a_complete_pair() -> None:
     with pytest.raises(ValueError, match="declared together"):
-        fno.Slurm.model(gres_model="gh200")
+        fno.Scheduler.Model(gres_model="gh200")
     with pytest.raises(ValueError, match="declared together"):
-        fno.Slurm.model(gres_count=1)
+        fno.Scheduler.Model(gres_count=1)
     with pytest.raises(ValueError, match="gres_model"):
-        fno.Slurm.model(gres_model="gpu:gh200", gres_count=1)
+        fno.Scheduler.Model(gres_model="gpu:gh200", gres_count=1)
 
-    assert fno.Slurm.model(
+    assert fno.Scheduler.Model(
         gres_model="gh200",
         gres_count=1,
     ).to_plan() == {
@@ -420,11 +522,6 @@ def test_slurm_model_gres_requires_a_complete_pair() -> None:
         "gres_model": "gh200",
         "gres_count": 1,
     }
-
-    help_text = pydoc.plain(pydoc.render_doc(fno.Slurm))
-    assert "openfoam(" in help_text
-    assert "model(" in help_text
-    assert "exactly one ModelHost task per node" in help_text
 
 
 def test_multi_node_attached_plan_uses_one_host_per_node() -> None:
@@ -437,12 +534,13 @@ def test_multi_node_attached_plan_uses_one_host_per_node() -> None:
             ranks=16,
         ),
         closures=example.closures,
-        scheduler=fno.Slurm(
+        scheduler=fno.Scheduler(
+            type="slurm",
             account="project_example",
             partition="small",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(nodes=2, ntasks=16),
-            model=fno.Slurm.model(cpus_per_task=2),
+            openfoam=fno.Scheduler.OpenFOAM(nodes=2, ntasks=16),
+            model=fno.Scheduler.Model(cpus_per_task=2),
         ),
     )
 
@@ -480,7 +578,7 @@ def test_longship_verbose_displays_resource_plan_at_declaration(mocker) -> None:
         verbose = fno.Longship(
             case=longship.case,
             closures=longship.closures,
-            placement=longship.placement,
+            data_path=longship.data_path,
             scheduler=longship.scheduler,
             verbose=True,
         )
@@ -594,7 +692,7 @@ def test_observe_accepts_registered_adapter_output(mocker) -> None:
 
 
 def test_longship_name_inherits_from_case() -> None:
-    case = fno.openfoam.Case(
+    case = fno.OpenFOAM.Case(
         name="NACA4412",
         case_dir="case",
         run_dir="workspace",
@@ -606,15 +704,32 @@ def test_longship_name_inherits_from_case() -> None:
 
 
 def test_public_help_and_dir_are_discoverable() -> None:
-    assert "declarative coupled workload" in fno.Longship.__doc__
-    assert "Longship" in dir(fno)
-    assert "Operator" in dir(fno)
-    assert "Transform" in dir(fno)
-    assert "Run" not in dir(fno)
-    assert "Run" in dir(fno.Runtime)
-    assert "non-blocking native Longship" in fno.Run.__doc__
-    assert "OpenFOAM" in dir(fno)
-    assert "openfoam" not in dir(fno)
+    for namespace in (
+        fno,
+        fno.OpenFOAM,
+        fno.Runtime,
+        fno.Export,
+        fno.Models,
+        fno.Postprocess,
+    ):
+        assert dir(namespace) == sorted(namespace.__all__)
+        rendered = pydoc.render_doc(namespace, renderer=pydoc.plaintext)
+        for name in namespace.__all__:
+            if not name.startswith("_"):
+                assert name in rendered
+
+    scheduler_help = pydoc.render_doc(fno.Scheduler, renderer=pydoc.plaintext)
+    assert 'type="local"' in scheduler_help
+    assert "Scheduler.OpenFOAM" in scheduler_help
+    assert "Scheduler.Model" in scheduler_help
+    assert "Template" in dir(fno.OpenFOAM)
+    assert "DictionaryTemplate" not in dir(fno.OpenFOAM)
+    assert "runtime" in dir(fno.Field)
+    assert "data_path" in dir(fno.Longship)
+    assert "placement" not in dir(fno.Longship)
+
+    assert "data_path" in pydoc.render_doc(fno.Longship, renderer=pydoc.plaintext)
+    assert "stop(force=True)" in pydoc.render_doc(fno.Runtime.Run, renderer=pydoc.plaintext)
 
 
 def test_launch_verbose_must_be_boolean_before_preparation() -> None:
@@ -706,7 +821,7 @@ def test_plan_contains_native_lifecycle_invariants() -> None:
     value = example_longship().compile().as_dict()
 
     assert value["case"]["ranks"] == 2
-    assert value["placement"]["data_path"] == "ucx"
+    assert value["data_path"] == "ucx"
     assert value["scheduler"] == {
         "kind": "slurm",
         "account": "project_example",
@@ -760,14 +875,14 @@ def test_write_round_trips_as_json() -> None:
 
 
 def test_declarations_copy_mutable_inputs() -> None:
-    inputs = {"k": fno.field("k")}
+    inputs = {"k": fno.Field("k")}
     closure = fno.Closure(
         name="closure",
-        artifact="model.fnom",
+        operator=fno.Operator.model("model.fnom"),
         inputs=inputs,
-        outputs={"nut": fno.field("nut")},
+        outputs={"nut": fno.Field("nut")},
     )
-    inputs["later"] = fno.field("U")
+    inputs["later"] = fno.Field("U")
     assert "later" not in closure.inputs
 
 
@@ -780,8 +895,8 @@ def test_operator_model_uses_one_fnom_entry_point() -> None:
     closure = fno.Closure(
         name="closure",
         operator=operator,
-        inputs={"velocity": fno.field("U")},
-        outputs={"viscosity": fno.field("nut")},
+        inputs={"velocity": fno.Field("U")},
+        outputs={"viscosity": fno.Field("nut")},
     )
     assert closure.operator is operator
     assert closure.artifact == Path("model.fnom")
@@ -833,7 +948,7 @@ def test_closure_updates_count_as_resident_programs() -> None:
         name=example.name,
         case=example.case,
         closures=(closure,),
-        placement=example.placement,
+        data_path=example.data_path,
         scheduler=example.scheduler,
     )
 
@@ -874,10 +989,10 @@ def test_custom_dictionary_renders_closure_update_body() -> None:
             "{\n@FOAMNORDIC_UPDATE_0_BODY@\n}\n",
             encoding="utf-8",
         )
-        case = fno.openfoam.Case(
+        case = fno.OpenFOAM.Case(
             case_dir="source",
             run_dir="workspace",
-            integration=fno.openfoam.DictionaryTemplate(
+            template=fno.OpenFOAM.Template(
                 source=template,
                 destination="constant/combustionProperties",
             ),
@@ -915,10 +1030,10 @@ def test_closure_update_requires_explicit_template_slot() -> None:
             "model @FOAMNORDIC_MODEL@;\naddress @FOAMNORDIC_ADDRESS@;\n",
             encoding="utf-8",
         )
-        case = fno.openfoam.Case(
+        case = fno.OpenFOAM.Case(
             case_dir="source",
             run_dir="workspace",
-            integration=fno.openfoam.DictionaryTemplate(
+            template=fno.OpenFOAM.Template(
                 source=template,
                 destination="constant/combustionProperties",
             ),
@@ -945,7 +1060,8 @@ def test_closure_update_requires_explicit_template_slot() -> None:
             )
 
 
-def test_prepare_case_allocates_one_endpoint_per_closure_stage(mocker) -> None:
+@pytest.mark.parametrize("flat", (False, True), ids=("update", "flat"))
+def test_prepare_case_allocates_one_endpoint_per_closure_stage(mocker, flat) -> None:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         source = root / "source"
@@ -962,26 +1078,35 @@ def test_prepare_case_allocates_one_endpoint_per_closure_stage(mocker) -> None:
             "state\n{\n@FOAMNORDIC_UPDATE_0_BODY@\n}\n",
             encoding="utf-8",
         )
-        case = fno.openfoam.Case(
+        case = fno.OpenFOAM.Case(
             case_dir=source,
             run_dir=root / "runs",
-            integration=fno.openfoam.DictionaryTemplate(
+            template=fno.OpenFOAM.Template(
                 source=template,
                 destination="constant/combustionProperties",
             ),
         )
+        payload = root / "model.joblib"
+        payload.write_bytes(b"fixture")
+        reaction = root / "reaction.fnom"
+        state = root / "state.fnom"
+        _write_bundle(reaction, payload, "reaction", "joblib", [("progress", 1)], [("omega_c", 1)])
+        _write_bundle(state, payload, "state", "joblib", [("progress", 1)], [("H2", 1)])
         closure = fno.Closure(
             name="progressRateFjord",
-            operator=fno.Operator.model("reaction.fnom"),
-            inputs={"progress": fno.Field("c")},
-            outputs={"omega_c": fno.Field("omega_c")},
-        ).update(
-            name="thermochemicalState",
-            operator=fno.Operator.table("manifold.fnom"),
-            inputs={"progress": fno.Field("c")},
-            outputs={"H2": fno.Field("H2")},
+            operator=fno.Operator.model(reaction),
+            inputs={"progress": fno.Field.runtime("c", kind="scalar")},
+            outputs={"omega_c": fno.Field.runtime("omega_c", kind="scalar")},
         )
-        longship = fno.Longship(case=case, closures=(closure,))
+        state_binding = {
+            "name": "thermochemicalState",
+            "operator": fno.Operator.model(state),
+            "inputs": {"progress": fno.Field.runtime("c", kind="scalar")},
+            "outputs": {"H2": fno.Field.runtime("H2", kind="scalar")},
+        }
+        closures = (closure, fno.Closure(**state_binding)) if flat else (closure.update(**state_binding),)
+        longship = fno.Longship(case=case, closures=closures)
+        validate_case(longship)
         preparation = mocker.patch(
             "foamnordic.execution.case_staging.subprocess.run"
         )
@@ -1017,8 +1142,8 @@ def test_function_operator_is_declarative_and_transform_launchable() -> None:
     transform = fno.Transform(
         name="perturbVelocity",
         operator=operator,
-        inputs={"velocity": fno.field("U")},
-        outputs={"velocity": fno.field("U")},
+        inputs={"velocity": fno.Field("U")},
+        outputs={"velocity": fno.Field("U")},
     )
     plan = transform.to_plan()
     assert plan["key"] == {"entropy": [42, 0], "path": [], "scope": "global"}
@@ -1029,7 +1154,7 @@ def test_function_operator_is_declarative_and_transform_launchable() -> None:
 
 def test_function_closure_infers_k_equation_expression_widths(mocker) -> None:
     case = mocker.Mock()
-    case.field.side_effect = lambda name: mocker.Mock(
+    case._get_field.side_effect = lambda name, **_: mocker.Mock(
         field_class={
             "k": "volScalarField",
             "U": "volVectorField",
@@ -1123,7 +1248,7 @@ def test_closure_names_remain_case_sensitive(mocker) -> None:
     )
     assert closure.name == "KEqnFjord"
     missing_case = mocker.Mock()
-    missing_case.field.side_effect = KeyError("missing")
+    missing_case._get_field.side_effect = KeyError("missing")
     longship = mocker.Mock(case=missing_case)
     exact = fno.Closure(
         name="kEqnFjord",
@@ -1143,7 +1268,7 @@ def test_function_closure_packages_derived_input_contract(mocker) -> None:
         pytest.skip("cloudpickle is not installed")
 
     case = mocker.Mock()
-    case.field.side_effect = lambda name: mocker.Mock(
+    case._get_field.side_effect = lambda name, **_: mocker.Mock(
         field_class={
             "k": "volScalarField",
             "U": "volVectorField",
@@ -1206,8 +1331,8 @@ def test_program_key_requires_the_public_key_type() -> None:
     transform = fno.Transform(
         "keyedTransform",
         fno.Operator.model("model.fnom"),
-        {"velocity": fno.field("U")},
-        {"velocity": fno.field("U")},
+        {"velocity": fno.Field("U")},
+        {"velocity": fno.Field("U")},
         "time_step_start",
         fno.Random.key(7),
     )
@@ -1216,8 +1341,8 @@ def test_program_key_requires_the_public_key_type() -> None:
         fno.Transform(
             name="integerKey",
             operator=fno.Operator.model("model.fnom"),
-            inputs={"velocity": fno.field("U")},
-            outputs={"velocity": fno.field("U")},
+            inputs={"velocity": fno.Field("U")},
+            outputs={"velocity": fno.Field("U")},
             key=8,
         )
 
@@ -1227,10 +1352,10 @@ def test_transform_renders_logical_keys_separately_from_fields() -> None:
         name="predictVelocity",
         operator=fno.Operator.model("velocity.fnom"),
         inputs={
-            "x_coordinate": fno.field("x"),
-            "pressure": fno.field("p"),
+            "x_coordinate": fno.Field("x"),
+            "pressure": fno.Field("p"),
         },
-        outputs={"predicted_velocity": fno.field("U")},
+        outputs={"predicted_velocity": fno.Field("U")},
         key=fno.Random.key(7),
     )
     rendered = render_transform_dictionary(
@@ -1277,8 +1402,8 @@ def test_transform_declares_all_solver_stages_without_aliasing_them() -> None:
         transform = fno.Transform(
             name="lateTransform",
             operator=fno.Operator.model("model.fnom"),
-            inputs={"velocity": fno.field("U")},
-            outputs={"velocity": fno.field("U")},
+            inputs={"velocity": fno.Field("U")},
+            outputs={"velocity": fno.Field("U")},
             at=public,
         )
         assert transform.to_plan()["at"] == public
@@ -1290,8 +1415,8 @@ def test_transform_declares_all_solver_stages_without_aliasing_them() -> None:
         fno.Transform(
             name="invalidTransform",
             operator=fno.Operator.model("model.fnom"),
-            inputs={"velocity": fno.field("U")},
-            outputs={"velocity": fno.field("U")},
+            inputs={"velocity": fno.Field("U")},
+            outputs={"velocity": fno.Field("U")},
             at="somewhere",
         )
 
@@ -1302,8 +1427,8 @@ def test_standard_solver_rejects_only_inner_iteration_stages() -> None:
         transform = fno.Transform(
             name="innerTransform",
             operator=fno.Operator.model("model.fnom"),
-            inputs={"velocity": fno.field("U")},
-            outputs={"velocity": fno.field("U")},
+            inputs={"velocity": fno.Field("U")},
+            outputs={"velocity": fno.Field("U")},
             at=stage,
         )
         with pytest.raises(NotImplementedError, match="solver-native"):
@@ -1314,13 +1439,13 @@ def test_nested_openfoam_operations_render_into_closure_dictionary() -> None:
     example = example_longship()
     closure = fno.Closure(
         name="kEqnFjord",
-        artifact="model.fnom",
+        operator=fno.Operator.model("model.fnom"),
         inputs={
             "convection": fno.Field.div("phi", "U"),
             "diffusion": fno.Field.laplacian("nu", "U"),
             "strain": fno.Math.dev(fno.Math.symm(fno.Field.grad("U"))),
         },
-        outputs={"nut": fno.field("nut")},
+        outputs={"nut": fno.Field("nut")},
     )
     _, rendered = render_dictionary(
         fno.Longship(case=example.case, closures=(closure,)),
@@ -1339,7 +1464,7 @@ def test_boundary_patches_are_first_class_closure_metadata() -> None:
     outlet = fno.Field.patch("U", "outlet")
     closure = fno.Closure(
         name="patchVelocity",
-        artifact="patch.fnom",
+        operator=fno.Operator.model("patch.fnom"),
         inputs={"inlet_velocity": inlet},
         outputs={"outlet_velocity": outlet},
     )
@@ -1363,9 +1488,9 @@ def test_python_artifact_selects_managed_resident_automatically(mocker) -> None:
     example = example_longship()
     closure = fno.Closure(
         name="joblibClosure",
-        artifact="model.fnom",
-        inputs={"features": fno.field("U")},
-        outputs={"prediction": fno.field("nut")},
+        operator=fno.Operator.model("model.fnom"),
+        inputs={"features": fno.Field("U")},
+        outputs={"prediction": fno.Field("nut")},
     )
     longship = fno.Longship(case=example.case, closures=(closure,))
     metadata = {
@@ -1404,9 +1529,9 @@ def test_compiled_artifact_selects_managed_resident_automatically(mocker) -> Non
     example = example_longship()
     closure = fno.Closure(
         name="compiledClosure",
-        artifact="model.fnom",
-        inputs={"features": fno.field("U")},
-        outputs={"prediction": fno.field("nut")},
+        operator=fno.Operator.model("model.fnom"),
+        inputs={"features": fno.Field("U")},
+        outputs={"prediction": fno.Field("nut")},
     )
     longship = fno.Longship(case=example.case, closures=(closure,))
     metadata = {
@@ -1441,8 +1566,8 @@ def test_table_artifact_selects_managed_resident_without_onnx_worker(mocker) -> 
     closure = fno.Closure(
         name="tableClosure",
         operator=fno.Operator.table("table.fnom"),
-        inputs={"progress": fno.field("c")},
-        outputs={"prediction": fno.field("nut")},
+        inputs={"progress": fno.Field("c")},
+        outputs={"prediction": fno.Field("nut")},
     )
     longship = fno.Longship(case=example.case, closures=(closure,))
     metadata = {
@@ -1489,8 +1614,8 @@ def test_transform_selects_the_same_managed_resident(mocker) -> None:
     transform = fno.Transform(
         name="predictVelocity",
         operator=fno.Operator.model("model.fnom"),
-        inputs={"features": fno.field("U")},
-        outputs={"prediction": fno.field("U")},
+        inputs={"features": fno.Field("U")},
+        outputs={"prediction": fno.Field("U")},
     )
     longship = fno.Longship(case=example.case, transforms=(transform,))
     metadata = {
@@ -1519,13 +1644,73 @@ def test_transform_selects_the_same_managed_resident(mocker) -> None:
     assert command[key_index + 1] == '{"entropy":[42,0],"path":[],"scope":"global"}'
 
 
+@pytest.mark.parametrize(
+    ("total", "limits", "expected"),
+    [
+        (12, {}, (6, 6)),
+        (11, {}, (6, 5)),
+        (1, {}, (1, 1)),
+        (12, {"reaction": 8}, (8, 4)),
+        (12, {"state": 4}, (8, 4)),
+        (12, {"reaction": 12, "state": 4}, (12, 4)),
+    ],
+)
+def test_slurm_model_threads_reach_the_worker_commands(
+    tmp_path, mocker, total, limits, expected
+) -> None:
+    case = fno.OpenFOAM.Case(case_dir=tmp_path / "case", run_dir=tmp_path / "out")
+    closures = tuple(
+        fno.Closure(
+            name, fno.Operator.model(tmp_path / f"{name}.fnom"),
+            {"x": fno.Field("U")}, {"y": fno.Field(field)},
+        )
+        for name, field in (("reaction", "p"), ("state", "nut"))
+    )
+    model = fno.Scheduler.Model(cpus_per_task=total, threads=limits)
+    scheduler = fno.Scheduler(
+        type="slurm", time="00:05:00", openfoam=fno.Scheduler.OpenFOAM(1, 1), model=model
+    )
+    longship = fno.Longship(case=case, closures=closures, scheduler=scheduler)
+    runtime = longship.compile().as_dict()["runtime"]
+    assert runtime["host_cpus_per_task"] == total
+    assert runtime["model_threads"] == dict(zip(("reaction", "state"), expected, strict=True))
+    prepared = tuple(
+        PreparedProgram(closure, tmp_path / f"{closure.name}.ready", tmp_path / f"{closure.name}.sock", None)
+        for closure in closures
+    )
+    mocker.patch(
+        "foamnordic.execution.launch._artifact_metadata",
+        return_value={"format": "joblib", "inputs": [("x", 3)], "outputs": [("y", 1)]},
+    )
+    command, _ = _host_group_command(longship, prepared, tmp_path, total, connections=1)
+    group = json.loads(Path(command[-1]).read_text())
+    assert group["capacity_units"] == total
+    assert group["library_threads"] == min(expected)
+    assert tuple(int(args[args.index("--threads") + 1]) for args in group["programs"]) == expected
+
+
+def test_model_threads_reject_invalid_values_and_unknown_names(tmp_path) -> None:
+    for count in (False, 0, 5):
+        with pytest.raises(ValueError, match=r"threads\["):
+            fno.Scheduler.Model(cpus_per_task=4, threads={"reaction": count})
+    case = fno.OpenFOAM.Case(case_dir=tmp_path / "case", run_dir=tmp_path / "out")
+    scheduler = fno.Scheduler(
+        type="slurm",
+        time="00:05:00",
+        openfoam=fno.Scheduler.OpenFOAM(1, 1),
+        model=fno.Scheduler.Model(cpus_per_task=4, threads={"missing": 2}),
+    )
+    with pytest.raises(ValueError, match="resident programs: missing"):
+        fno.Longship(case=case, scheduler=scheduler).compile()
+
+
 def test_multiple_programs_can_borrow_the_full_model_host_cpu_budget(mocker) -> None:
     example = example_longship()
     closure = fno.Closure(
         name="joblibClosure",
-        artifact="model.fnom",
-        inputs={"features": fno.field("U")},
-        outputs={"prediction": fno.field("nut")},
+        operator=fno.Operator.model("model.fnom"),
+        inputs={"features": fno.Field("U")},
+        outputs={"prediction": fno.Field("nut")},
     )
     longship = fno.Longship(case=example.case, closures=(closure,))
     prepared = tuple(
@@ -1549,7 +1734,7 @@ def test_multiple_programs_can_borrow_the_full_model_host_cpu_budget(mocker) -> 
         assert profile_every == 0
         assert receive_memory_bytes is None
         budgets.append(model_threads)
-        return ("worker", str(model_threads))
+        return (sys.executable, "-m", "foamnordic.execution.resident", str(model_threads))
 
     _mock_patch_17 = mocker.patch(
         "foamnordic.execution.launch._host_command",
@@ -1619,10 +1804,6 @@ def test_grouped_onnx_program_loads_the_runtime_connector(mocker) -> None:
         _mock_patch_19 = mocker.patch(
             "foamnordic.execution.launch._host_command", side_effect=command
         )
-        _mock_patch_20 = mocker.patch(
-            "foamnordic.execution.launch._artifact_metadata",
-            return_value={"format": "onnx"},
-        )
         try:
             _host_group_command(
                 longship=example,
@@ -1634,23 +1815,79 @@ def test_grouped_onnx_program_loads_the_runtime_connector(mocker) -> None:
                 (root / ".foamnordic/host-programs.json").read_text()
             )
         finally:
-            mocker.stop(_mock_patch_20)
             mocker.stop(_mock_patch_19)
 
     assert configuration["connector_plugins"] == [str(plugin.resolve())]
+
+
+@pytest.mark.parametrize("formats", [("joblib",), ("onnx", "joblib", "onnx")])
+def test_worker_preparation_reads_each_model_contract_once(tmp_path, mocker, formats):
+    source = tmp_path / "case"
+    (source / "0").mkdir(parents=True)
+    (source / "system").mkdir()
+    for name in ("controlDict", "fvSchemes", "fvSolution"):
+        (source / "system" / name).write_text("{}\n")
+    write_mesh(source)
+    artifacts = {}
+    for model_format in dict.fromkeys(formats):
+        payload = tmp_path / f"payload.{model_format}"
+        payload.write_bytes(b"fixture")
+        artifact = tmp_path / f"{model_format}.fnom"
+        _write_bundle(artifact, payload, model_format, model_format, [("x", 1)], [("y", 1)])
+        artifacts[model_format] = artifact
+    transforms = tuple(
+        fno.Transform(
+            name=f"model{index}",
+            operator=fno.Operator.model(artifacts[model_format]),
+            inputs={"x": fno.Field.runtime("p", kind="scalar")},
+            outputs={"y": fno.Field.runtime(f"prediction{index}", kind="scalar")},
+        )
+        for index, model_format in enumerate(formats)
+    )
+    longship = fno.Longship(
+        case=fno.OpenFOAM.Case(case_dir=source, run_dir=tmp_path / "workspace"),
+        transforms=transforms,
+    )
+    from foamnordic.execution import case_validation
+
+    reads = mocker.spy(case_validation, "load_model")
+    unvalidated = mocker.patch("foamnordic.execution.launch._artifact_metadata")
+    mocker.patch("foamnordic.execution.case_staging.subprocess.run")
+    worker = tmp_path / "runtime/bin/foamnordic_model_worker"
+    connector = tmp_path / "runtime/lib/libfoamnordic_onnx_connector.so"
+    connector.parent.mkdir(parents=True)
+    connector.touch()
+    mocker.patch("foamnordic.execution.launch._worker", return_value=worker)
+    contracts = validate_case(longship)
+    work_dir, _, prepared = prepare_case(
+        longship,
+        longship.compile(),
+        tmp_path / "runtime/lib/libfoamnordicOpenFOAM.so",
+        model_contracts=contracts,
+    )
+
+    _host_group_command(longship, prepared, work_dir, host_cpus=2)
+
+    assert [call.args[0] for call in reads.call_args_list] == [
+        path.resolve() for path in artifacts.values()
+    ]
+    unvalidated.assert_not_called()
+    if "onnx" in formats:
+        configuration = json.loads((work_dir / ".foamnordic/host-programs.json").read_text())
+        assert configuration["connector_plugins"] == [str(connector.resolve())]
 
 
 def test_ml_expression_schemes_are_planned_without_overriding_defaults() -> None:
     example = example_longship()
     closure = fno.Closure(
         name="nutFjord",
-        artifact="model.fnom",
+        operator=fno.Operator.model("model.fnom"),
         inputs={
             "convection": fno.Field.div("phi", "U"),
             "diffusion": fno.Field.laplacian("nu", "U"),
             "vorticity": fno.Field.curl("U"),
         },
-        outputs={"nut": fno.field("nut")},
+        outputs={"nut": fno.Field("nut")},
     )
     longship = fno.Longship(case=example.case, closures=(closure,))
     assert _scheme_requirements(longship) == (
@@ -1687,33 +1924,36 @@ def test_ml_expression_schemes_are_planned_without_overriding_defaults() -> None
 
 def test_ntasks_must_divide_evenly_across_nodes() -> None:
     with pytest.raises(ValueError, match="divide evenly"):
-        fno.Slurm(
+        fno.Scheduler(
+            type="slurm",
             account="project",
             partition="small",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(nodes=2, ntasks=3),
+            openfoam=fno.Scheduler.OpenFOAM(nodes=2, ntasks=3),
         )
 
 
 def test_scheduler_directive_values_reject_whitespace() -> None:
     with pytest.raises(ValueError, match="whitespace"):
-        fno.Slurm(
+        fno.Scheduler(
+            type="slurm",
             account="project invalid",
             partition="small",
             time="00:15:00",
-            openfoam=fno.Slurm.openfoam(nodes=1, ntasks=1),
+            openfoam=fno.Scheduler.OpenFOAM(nodes=1, ntasks=1),
         )
 
 
 def test_scheduler_requires_time() -> None:
     with pytest.raises(TypeError, match="time is required"):
-        fno.Slurm(
-            openfoam=fno.Slurm.openfoam(nodes=1, ntasks=1),
+        fno.Scheduler(
+            type="slurm",
+            openfoam=fno.Scheduler.OpenFOAM(nodes=1, ntasks=1),
         )
 
 
 def test_case_accepts_explicit_openfoam_shell_command() -> None:
-    case = fno.openfoam.Case(
+    case = fno.OpenFOAM.Case(
         case_dir="case",
         run_dir="runs",
         of_cmd="source /opt/openfoam/etc/bashrc",
@@ -1723,19 +1963,9 @@ def test_case_accepts_explicit_openfoam_shell_command() -> None:
     assert case.shell == "zsh"
 
 
-def test_openfoam_module_name_is_a_convenience_shorthand() -> None:
-    case = fno.openfoam.Case(
-        case_dir="case",
-        run_dir="runs",
-        of_cmd="openfoam/2512",
-    )
-    assert case._toolchain.command == "module load openfoam/2512"
-    assert case.shell == "bash"
-
-
 def test_case_rejects_unsupported_shell() -> None:
     with pytest.raises(ValueError, match="bash or zsh"):
-        fno.openfoam.Case(
+        fno.OpenFOAM.Case(
             case_dir="case",
             run_dir="runs",
             of_cmd="true",
@@ -1745,7 +1975,7 @@ def test_case_rejects_unsupported_shell() -> None:
 
 def test_custom_dictionary_template_stays_inside_case() -> None:
     with pytest.raises(ValueError, match="inside the case"):
-        fno.openfoam.DictionaryTemplate(
+        fno.OpenFOAM.Template(
             source="combustion.in",
             destination="../combustionProperties",
         )
@@ -1764,6 +1994,8 @@ def test_default_dictionary_embeds_rank_sharded_native_observation() -> None:
     assert destination == Path("constant/turbulenceProperties")
     assert 'path        "/runs/cavity/observations.{rank}.jsonl";' in rendered
     assert "fields      (nut U);" in rendered
+    assert "nut (min max);" in rendered
+    assert "U (l2);" in rendered
     assert "every       100;" in rendered
     assert "maxRecords  64;" in rendered
     assert "profileEvery     11;" in rendered
@@ -1775,8 +2007,8 @@ def test_transform_dictionary_embeds_general_observation() -> None:
     transform = fno.Transform(
         name="perturbVelocity",
         operator=fno.Operator.model("velocity.fnom"),
-        inputs={"velocity": fno.field("U")},
-        outputs={"velocity": fno.field("U")},
+        inputs={"velocity": fno.Field("U")},
+        outputs={"velocity": fno.Field("U")},
     )
     observed = fno.Longship(
         case=longship.case,
@@ -1812,10 +2044,10 @@ def test_custom_dictionary_template_renders_combustion_contract() -> None:
             "table @BETA_FDF_TABLE@;\n",
             encoding="utf-8",
         )
-        case = fno.openfoam.Case(
+        case = fno.OpenFOAM.Case(
             case_dir="source",
             run_dir="workspace",
-            integration=fno.openfoam.DictionaryTemplate(
+            template=fno.OpenFOAM.Template(
                 source=template,
                 destination="constant/combustionProperties",
                 variables={"BETA_FDF_TABLE": '"betaFdf.tbl"'},
@@ -1823,18 +2055,26 @@ def test_custom_dictionary_template_renders_combustion_contract() -> None:
         )
         closure = fno.Closure(
             name="customReactionRate",
-            artifact="reaction-rate.fnom",
+            operator=fno.Operator.model("reaction-rate.fnom"),
             inputs={
-                "c_tilde": fno.field("c_tilde"),
-                "c_var": fno.field("c_var"),
-                "T_tilde": fno.field("T_tilde"),
+                "c_tilde": fno.Field("c_tilde"),
+                "c_var": fno.Field("c_var"),
+                "T_tilde": fno.Field("T_tilde"),
             },
-            outputs={"omega_c": fno.field("omega_c")},
+            outputs={"omega_c": fno.Field("omega_c")},
         )
         longship = fno.Longship(case=case, closures=(closure,))
         destination, rendered = render_dictionary(
             longship, closure, "unix:///tmp/reaction.sock", True
         )
+        case_plan = case.to_plan()
+        assert case_plan["template"] == {
+            "source": str(template),
+            "destination": "constant/combustionProperties",
+            "variables": {"BETA_FDF_TABLE": '"betaFdf.tbl"'},
+        }
+        assert "integration" not in case_plan
+        assert fno.OpenFOAM.DictionaryTemplate is fno.OpenFOAM.Template
         assert destination == Path("constant/combustionProperties")
         assert "model customReactionRate" in rendered
         assert "c_tilde" in rendered
@@ -1849,19 +2089,19 @@ def test_custom_template_requires_output_keys_for_renamed_ports() -> None:
             "outputs (@FOAMNORDIC_OUTPUT_FIELDS@);\n",
             encoding="utf-8",
         )
-        case = fno.openfoam.Case(
+        case = fno.OpenFOAM.Case(
             case_dir="source",
             run_dir="workspace",
-            integration=fno.openfoam.DictionaryTemplate(
+            template=fno.OpenFOAM.Template(
                 source=template,
                 destination="constant/modelProperties",
             ),
         )
         closure = fno.Closure(
             name="mapped",
-            artifact="mapped.fnom",
-            inputs={"velocity": fno.field("U")},
-            outputs={"prediction": fno.field("nut")},
+            operator=fno.Operator.model("mapped.fnom"),
+            inputs={"velocity": fno.Field("U")},
+            outputs={"prediction": fno.Field("nut")},
         )
         with pytest.raises(ValueError, match="OUTPUT_KEYS"):
             render_dictionary(
@@ -1879,19 +2119,19 @@ def test_model_execution_template_accepts_renamed_output_ports() -> None:
             "@FOAMNORDIC_MODEL_EXECUTION@\n",
             encoding="utf-8",
         )
-        case = fno.openfoam.Case(
+        case = fno.OpenFOAM.Case(
             case_dir="source",
             run_dir="workspace",
-            integration=fno.openfoam.DictionaryTemplate(
+            template=fno.OpenFOAM.Template(
                 source=template,
                 destination="constant/modelProperties",
             ),
         )
         closure = fno.Closure(
             name="mapped",
-            artifact="mapped.fnom",
-            inputs={"velocity": fno.field("U")},
-            outputs={"prediction": fno.field("nut")},
+            operator=fno.Operator.model("mapped.fnom"),
+            inputs={"velocity": fno.Field("U")},
+            outputs={"prediction": fno.Field("nut")},
         )
         destination, rendered = render_dictionary(
             fno.Longship(case=case, closures=(closure,)),
@@ -1912,11 +2152,12 @@ def test_case_and_scheduler_rank_mismatch_is_rejected() -> None:
         fno.Longship(
             case=run.case,
             closures=run.closures,
-            scheduler=fno.Slurm(
+            scheduler=fno.Scheduler(
+                type="slurm",
                 account="project",
                 partition="small",
                 time="00:15:00",
-                openfoam=fno.Slurm.openfoam(nodes=1, ntasks=1),
+                openfoam=fno.Scheduler.OpenFOAM(nodes=1, ntasks=1),
             ),
         )
 
@@ -1925,9 +2166,9 @@ def test_output_must_be_a_mutable_field() -> None:
     with pytest.raises(ValueError, match="mutable field"):
         fno.Closure(
             name="closure",
-            artifact="model.fnom",
-            inputs={"U": fno.field("U")},
-            outputs={"bad": fno.grad("U")},
+            operator=fno.Operator.model("model.fnom"),
+            inputs={"U": fno.Field("U")},
+            outputs={"bad": fno.Field.grad("U")},
         )
 
 
@@ -1935,9 +2176,9 @@ def test_duplicate_output_writers_are_rejected() -> None:
     run = example_longship()
     duplicate = fno.Closure(
         name="second",
-        artifact="second.fnom",
-        inputs={"U": fno.field("U")},
-        outputs={"prediction": fno.field("nut")},
+        operator=fno.Operator.model("second.fnom"),
+        inputs={"U": fno.Field("U")},
+        outputs={"prediction": fno.Field("nut")},
     )
     with pytest.raises(ValueError, match="same output field"):
         fno.Longship(case=run.case, closures=run.closures + (duplicate,))
@@ -1948,15 +2189,15 @@ def test_same_field_may_be_transformed_at_distinct_stages() -> None:
     start = fno.Transform(
         name="startVelocity",
         operator=fno.Operator.model("start.fnom"),
-        inputs={"U": fno.field("U")},
-        outputs={"U": fno.field("U")},
+        inputs={"U": fno.Field("U")},
+        outputs={"U": fno.Field("U")},
         at="time_step_start",
     )
     end = fno.Transform(
         name="endVelocity",
         operator=fno.Operator.model("end.fnom"),
-        inputs={"U": fno.field("U")},
-        outputs={"U": fno.field("U")},
+        inputs={"U": fno.Field("U")},
+        outputs={"U": fno.Field("U")},
         at="time_step_end",
     )
     longship = fno.Longship(case=run.case, transforms=(start, end))
@@ -1969,8 +2210,8 @@ def test_same_field_and_stage_remain_ambiguous() -> None:
         fno.Transform(
             name=f"velocity{index}",
             operator=fno.Operator.model(f"model{index}.fnom"),
-            inputs={"U": fno.field("U")},
-            outputs={"U": fno.field("U")},
+            inputs={"U": fno.Field("U")},
+            outputs={"U": fno.Field("U")},
             at="time_step_start",
         )
         for index in range(2)

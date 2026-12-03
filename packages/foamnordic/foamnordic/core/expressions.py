@@ -385,14 +385,20 @@ class Field:
 
     @staticmethod
     def div(*values: str | FieldExpression) -> FieldExpression:
+        """Declare ``div(field)`` or the divergence of ``(flux, field)``."""
+
         return operation("div", *values)
 
     @staticmethod
     def laplacian(*values: str | FieldExpression) -> FieldExpression:
+        """Declare ``laplacian(field)`` or ``laplacian(diffusivity, field)``."""
+
         return operation("laplacian", *values)
 
     @staticmethod
     def curl(value: str | FieldExpression) -> FieldExpression:
+        """Declare the curl of a vector field."""
+
         return operation("curl", value)
 
     @staticmethod

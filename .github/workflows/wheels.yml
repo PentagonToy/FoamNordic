@@ -69,7 +69,7 @@ jobs:
         run: uv sync --all-packages --extra ml --frozen
 
       - name: Run Python test suite
-        run: uv run python -m pytest
+        run: uv run python -m pytest packages/bindnordic/tests packages/foamnordic/tests
 
   wheels:
     needs: release-notes

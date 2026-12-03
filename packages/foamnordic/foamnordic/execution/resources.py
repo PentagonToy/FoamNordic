@@ -40,7 +40,7 @@ def readable_bytes(value: int | None) -> str:
 
 
 def resource_values(longship: Longship) -> dict[str, object]:
-    scheduler = longship.scheduler
+    scheduler = longship._slurm_scheduler
     if scheduler is None:
         raise ValueError("scheduled resource estimates require a Slurm declaration")
     programs = sum(
@@ -52,10 +52,7 @@ def resource_values(longship: Longship) -> dict[str, object]:
     model_cpus_per_node = (
         model.cpus_per_task
         if scheduler.has_model_resources
-        else (
-            longship.placement.model_cpus_per_node
-            or max(1, programs)
-        )
+        else max(1, programs)
     )
     model_cpus = scheduler.nodes * model_cpus_per_node if model_active else 0
     memory_per_cpu = memory_bytes(scheduler.mem_per_cpu)
@@ -76,7 +73,7 @@ def resource_values(longship: Longship) -> dict[str, object]:
     )
     shm = (
         SHM_MIB_PER_RANK_PROGRAM * 1024**2 * scheduler.ntasks * programs
-        if longship.placement.data_path in {"auto", "shm"}
+        if longship.data_path in {"auto", "shm"}
         else 0
     )
     memory_known = solver_memory is not None and (
@@ -103,7 +100,7 @@ def resource_values(longship: Longship) -> dict[str, object]:
 def display_resources(longship: Longship) -> None:
     import hedgehogs as hdg
 
-    scheduler = longship.scheduler
+    scheduler = longship._slurm_scheduler
     assert scheduler is not None
     values = resource_values(longship)
     programs = int(values["programs"])

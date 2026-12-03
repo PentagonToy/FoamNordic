@@ -1,73 +1,61 @@
-# Out-of-tree OpenFOAM adapter
+# Connect an external OpenFOAM solver
 
-This is a complete equation-level adapter built against an installed FoamNordic SDK. It does not include or link files from the FoamNordic source tree. `externalNutFjord` is intentionally small: OpenFOAM owns the LES model and `nut` field, while the adapter performs one blocking `ClosureHook` call at `correctNut()`.
+Build the FoamNordic SDK in the OpenFOAM environment you use for the solver. This example registers an algebraic LES model with OpenCFD v2512. The same `SolverHook` interface is available to solver applications and to other adapters built against the matching SDK.
 
-## Prerequisites
+## Build against the installed SDK
 
-Install FoamNordic, activate the target OpenFOAM environment, and build its ABI-specific SDK once:
+Activate OpenFOAM and the environment containing FoamNordic, then run `foamnordic build`. Include the SDK settings in the project's `Make/options` and add the two variables to the project's existing flags.
 
-```console
-python -m pip install foamnordic
-module load openfoam/2512
-foamnordic build
-foamnordic doctor
+```makefile
+FOAMNORDIC_SDK ?= $(shell foamnordic dir --runtime)
+include $(FOAMNORDIC_SDK)/share/foamnordic/Sdk.mk
+
+EXE_INC = $(FOAMNORDIC_INC) -I$(LIB_SRC)/finiteVolume/lnInclude
+EXE_LIBS = $(FOAMNORDIC_LIBS) -lfiniteVolume
 ```
 
-On macOS, activate OpenFOAM with the site's normal shell command instead of the module command.
+Use `LIB_LIBS` in a library's `Make/options`. An explicit `FOAMNORDIC_SDK` can select an isolated build for the active ABI. Rebuild the external adapter when switching the SDK generation. Keep the project's normal `FOAM_USER_APPBIN` or `FOAM_USER_LIBBIN` and select the executable by its project-local path if needed.
 
-## Build
+Copy this example directory into the solver project and build it with `wmake libso`. Add `"libexternalNutFjord"` to the `libs` list in `system/controlDict`, then select `externalNutFjord` as the LES model.
 
-Copy this directory into the solver project and run:
+## Call a model from C++
 
-```console
-export FOAM_USER_LIBBIN="$PWD/lib"
-mkdir -p "$FOAM_USER_LIBBIN"
-wmake libso
+Include the public hook header. Give each hook the dictionary that contains its named model block and call it from the solver at the appropriate correction point.
+
+```cpp
+#include "foamnordic/openfoam/solverHook.H"
+
+Foam::foamNordic::SolverHook reaction(mesh, properties, "reaction");
+Foam::foamNordic::SolverHook state(mesh, properties, "state");
+
+// Call at the solver's reaction-source hook.
+reaction.correct();
+// Advance the equations before updating the state.
+state.correct();
 ```
 
-`Make/options` resolves the exact headers and integration library through:
+Each model block defines logical input ports, field expressions and output destinations. The launcher supplies the session configuration. Registry fields and derived expressions work directly from the dictionary. This example supplies the LES filter width as an alias using `fields.alias("delta", filterWidth)`.
 
-```console
-foamnordic dir --include
-foamnordic dir --openfoam-library
-```
+Use `fields.input(port, field)` and `fields.output(port, field)` to bind a solver-owned volume field by reference during a call. These bindings override the registry mapping for that logical port and retain any configured patch selection. Use `fields.alias(name, field)` to name a solver-owned field used inside an input expression. Keep supplied fields alive until `correct()` returns.
 
-There is no `FOAMNORDIC_SOURCE` or build-tree path. The resulting `libexternalNutFjord` is specific to the currently loaded OpenFOAM ABI.
+## Validate a state before publishing it
 
-## Use
+Pass a check when the solver needs to inspect or adjust model outputs as a batch. The values for each port form a writable span of OpenFOAM scalars, with vector and tensor components contiguous per cell. Use the spans only during the check.
 
-Longship loads the ABI-matched FoamNordic integration. Add the external library to `system/controlDict` without a platform-specific suffix:
-
-```text
-libs
-(
-    "libexternalNutFjord"
+```cpp
+state.correct(
+    [&](auto& fields)
+    {
+        fields.output("massFraction", massFraction);
+        fields.output("diffusivity", diffusivity);
+    },
+    [&](const auto& candidate)
+    {
+        validateState(candidate("massFraction"), candidate("diffusivity"));
+    }
 );
 ```
 
-Select `externalNutFjord` and provide the same thin field contract used by an algebraic eddy-viscosity model:
+`validateState` is solver code. It may edit candidate values or throw to reject them. In parallel, all ranks must enter a checked hook in the same order. Candidate checks run before live field assignment. FoamNordic publishes the accepted internal and patch values, corrects whole-field boundaries and then emits observations. A subsequent boundary-condition failure is reported after assignment. Keep equation solves and thermodynamic updates at the solver's call sites.
 
-```text
-LESModel externalNutFjord;
-
-externalNutFjordCoeffs
-{
-    foamNordicClosure
-    {
-        address          "unix:///tmp/external-nut.sock";
-        sessionId        1;
-        sharedMemory     true;
-
-        inputs           (velocity_grad filter_width);
-        inputExpressions ("grad(U)" delta);
-        outputs          (nut);
-        outputKeys       (eddy_viscosity);
-    }
-}
-```
-
-The external project declares the corresponding FNOM contract. Production projects let Longship start the compatible ModelHost and render the integration library, address and other lifecycle-owned dictionary values.
-
-## Ownership boundary
-
-The example duplicates only the thin equation call site needed to demonstrate the extension boundary. The installed FoamNordic library retains transport, packing, failure handling and lifecycle, and invokes BindNordic for model loading, scaling and execution.
+For the minimal installed-SDK regression, see [the named-hook probe](../../../tools/openfoam/solverHookProbe/solverHookProbe.C) and its [test runner](../../../tools/openfoam/testSolverHook.sh).

@@ -11,11 +11,10 @@
 
 #include "foamnordic/fjord/rune.hpp"
 
+#include <algorithm>
 #include <bit>
-#include <cstring>
-#include <limits>
 #include <stdexcept>
-#include <string>
+#include <type_traits>
 
 namespace foamnordic::fjord {
 namespace {
@@ -165,70 +164,6 @@ std::vector<std::uint64_t> decode_shape(
         shape[index] = read_little<std::uint64_t>(bytes, index * 8);
     }
     return shape;
-}
-
-std::vector<std::byte> encode_tensor(const TensorView& tensor) {
-    tensor.validate();
-    if (tensor.shape.size() > std::numeric_limits<std::uint8_t>::max()) {
-        throw std::invalid_argument("Tensor has too many dimensions for Rune.");
-    }
-    const auto shape = encode_shape(tensor.shape);
-    const RunePrefix prefix{
-        .kind = RuneKind::tensor,
-        .element = tensor.element,
-        .dimensions = static_cast<std::uint16_t>(tensor.shape.size()),
-        .name_bytes = static_cast<std::uint32_t>(tensor.name.size()),
-        .shape_bytes = static_cast<std::uint32_t>(shape.size()),
-        .payload_bytes = static_cast<std::uint64_t>(tensor.bytes.size()),
-        .exchange_index = tensor.time_index,
-        .physical_time = tensor.physical_time,
-        .solver_time_index = tensor.solver_time_index,
-        .topology_generation = tensor.topology_generation,
-    };
-    const auto header = encode_prefix(prefix);
-    std::vector<std::byte> frame;
-    frame.reserve(header.size() + tensor.name.size() + shape.size() + tensor.bytes.size());
-    frame.insert(frame.end(), header.begin(), header.end());
-    const auto name = std::as_bytes(std::span(tensor.name));
-    frame.insert(frame.end(), name.begin(), name.end());
-    frame.insert(frame.end(), shape.begin(), shape.end());
-    frame.insert(frame.end(), tensor.bytes.begin(), tensor.bytes.end());
-    return frame;
-}
-
-Tensor decode_tensor(std::span<const std::byte> frame) {
-    if (frame.size() < rune_prefix_size) {
-        throw std::runtime_error("Rune frame is shorter than its prefix.");
-    }
-    const auto prefix = decode_prefix(
-        std::span<const std::byte, rune_prefix_size>(frame.first(rune_prefix_size)));
-    if (prefix.kind != RuneKind::tensor) {
-        throw std::runtime_error("Rune frame does not contain a tensor.");
-    }
-    const auto total = rune_prefix_size + prefix.name_bytes + prefix.shape_bytes
-                       + prefix.payload_bytes;
-    if (total != frame.size()) {
-        throw std::runtime_error("Rune frame length does not match its prefix.");
-    }
-    std::size_t offset = rune_prefix_size;
-    std::string name(prefix.name_bytes, '\0');
-    std::memcpy(name.data(), frame.data() + offset, prefix.name_bytes);
-    offset += prefix.name_bytes;
-    auto shape = decode_shape(frame.subspan(offset, prefix.shape_bytes), prefix.dimensions);
-    offset += prefix.shape_bytes;
-    std::vector<std::byte> payload(prefix.payload_bytes);
-    std::copy(frame.begin() + static_cast<std::ptrdiff_t>(offset), frame.end(), payload.begin());
-    Tensor tensor{
-        name,
-        prefix.element,
-        std::move(shape),
-        std::move(payload),
-        prefix.exchange_index,
-        prefix.physical_time,
-        prefix.solver_time_index,
-        prefix.topology_generation};
-    tensor.view().validate();
-    return tensor;
 }
 
 }  // namespace foamnordic::fjord

@@ -41,17 +41,14 @@ def _manifest(path: Path) -> dict[str, object]:
 
 
 def _payload(manifest_path: Path, manifest: Mapping[str, object]):
-    if bool(manifest.get("bundled", False)):
-        if (
-            str(manifest.get("format")) == "joblib"
-            and os.name == "posix"
-            and manifest_path.stat().st_size >= _JOBLIB_MMAP_THRESHOLD
-        ):
-            offset, size = payload_region(manifest_path)
-            return _EmbeddedPayload(manifest_path, int(offset), int(size))
-        return BytesIO(read_payload(manifest_path))
-    value = Path(str(manifest["artifact_path"]))
-    return value if value.is_absolute() else manifest_path.parent / value
+    if (
+        manifest.get("format") == "joblib"
+        and os.name == "posix"
+        and manifest_path.stat().st_size >= _JOBLIB_MMAP_THRESHOLD
+    ):
+        offset, size = payload_region(manifest_path)
+        return _EmbeddedPayload(manifest_path, offset, size)
+    return BytesIO(read_payload(manifest_path))
 
 
 def _output_contract(manifest: Mapping[str, object]) -> tuple[tuple[str, int], ...]:
@@ -66,6 +63,7 @@ def _joblib_evaluator(
     *,
     input_names: tuple[str, ...] | None = None,
     input_format: str = "numpy",
+    library_threads: int | None = None,
 ):
     def specialized(model):
         if isinstance(model, dict) and model.get("schema") == "foamnordic.function":
@@ -80,6 +78,7 @@ def _joblib_evaluator(
         input_names=input_names,
         input_format=input_format,
         object_evaluator=specialized,
+        library_threads=library_threads,
     )
 
 
@@ -216,6 +215,7 @@ def _equinox_evaluator(
     program: str = "model",
     *,
     threads: int = 1,
+    library_threads: int | None = None,
 ):
     from ..random import to_jax
 
@@ -230,6 +230,7 @@ def _equinox_evaluator(
         dtype,
         key_factory=key_factory,
         threads=threads,
+        library_threads=library_threads,
     )
 
 
@@ -252,7 +253,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def run_program(
-    argv: list[str], capacity=None, *, configure_threads: bool = True
+    argv: list[str], capacity=None, *, library_threads: int | None = None
 ) -> int:
     if _native is None:
         raise RuntimeError(
@@ -263,11 +264,9 @@ def run_program(
         raise ValueError("profile_every must not be negative")
     if arguments.receive_bytes <= 0:
         raise ValueError("receive_bytes must be positive")
-    model_threads = (
-        _configure_model_threads(arguments.threads)
-        if configure_threads
-        else arguments.threads
-    )
+    model_threads = arguments.threads
+    if library_threads is None:
+        _configure_model_threads(model_threads)
     if capacity is None:
         capacity = _native._ExecutionCapacity(model_threads)
     manifest_path = arguments.manifest.expanduser().resolve()
@@ -281,17 +280,10 @@ def run_program(
             capacity,
         )
         return 0
-    payload = _payload(manifest_path, manifest)
     if model_format == "compiled":
         from ..build.compiler import compile_source
 
-        source = (
-            payload.read_bytes() if isinstance(payload, Path)
-            else read_payload(payload.path)
-            if isinstance(payload, _EmbeddedPayload)
-            else payload.getvalue()
-        )
-        library, _, _ = compile_source(source)
+        library, _, _ = compile_source(read_payload(manifest_path))
         _native.run_compiled_worker(
             arguments.address, str(manifest_path), str(library),
             arguments.connections, arguments.ready_file, not arguments.no_shm,
@@ -300,6 +292,7 @@ def run_program(
             capacity,
         )
         return 0
+    payload = _payload(manifest_path, manifest)
     outputs = _output_contract(manifest)
     dtype = str(manifest["inputs"][0][2])
     # Python imports are process-global and are not guaranteed to be safe when
@@ -315,6 +308,7 @@ def run_program(
                 model_threads,
                 input_names=tuple(str(item[0]) for item in manifest["inputs"]),
                 input_format=str(manifest.get("input_format") or "numpy"),
+                library_threads=library_threads,
             )
         elif model_format == "equinox":
             evaluator = _equinox_evaluator(
@@ -324,6 +318,7 @@ def run_program(
                 Key.from_plan(json.loads(arguments.key)),
                 arguments.program,
                 threads=model_threads,
+                library_threads=library_threads,
             )
         else:
             raise ValueError(
@@ -332,10 +327,9 @@ def run_program(
     runtime_label = (
         f" ({manifest['runtime']})" if manifest.get("runtime") is not None else ""
     )
-    payload_label = "embedded payload" if bool(manifest.get("bundled", False)) else payload
     print(
         f"[FoamNordic] {model_format.title()} model{runtime_label} loaded once: "
-        f"{payload_label}"
+        "embedded payload"
     )
     print(f"[FoamNordic] Model CPU budget: {model_threads}")
     _native.run_python_worker(

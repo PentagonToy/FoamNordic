@@ -37,7 +37,7 @@ def field_layout_for(
     if name in {"x", "y", "z"}:
         return field_layout("scalar")
     base, separator, component = name.partition(".")
-    metadata = longship.case.field(base)
+    metadata = longship.case._get_field(base, layout_only=True)
     try:
         layout = field_layout(_FIELD_LAYOUTS[metadata.field_class])
     except KeyError:

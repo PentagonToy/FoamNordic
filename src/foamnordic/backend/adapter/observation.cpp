@@ -39,18 +39,21 @@ std::size_t ObservationRecord::byte_size() const noexcept {
 }
 
 ObservationPlan& ObservationPlan::observe(
-    std::string field, ObservationSchedule schedule) {
+    std::string field, ObservationSchedule schedule, std::uint32_t reductions) {
     if (field.empty()) {
         throw std::invalid_argument("FoamNordic observation field must not be empty.");
     }
     schedule.validate();
+    if (reductions == 0 || (reductions & ~std::uint32_t{reduce_all}) != 0) {
+        throw std::invalid_argument("Invalid FoamNordic observation reductions.");
+    }
     for (const auto& rule : rules_) {
         if (rule.field == field) {
             throw std::invalid_argument(
                 "FoamNordic observation plan contains field twice: " + field);
         }
     }
-    rules_.push_back({std::move(field), schedule});
+    rules_.push_back({std::move(field), schedule, reductions});
     return *this;
 }
 
@@ -90,7 +93,7 @@ std::optional<ObservationRecord> CompiledObservationPlan::execute(
             || std::abs(field.physical_time - physical_time) > 1.0e-12) {
             throw std::invalid_argument("FoamNordic observation metadata is out of sync.");
         }
-        record.fields.push_back({rule.field, statistics(field)});
+        record.fields.push_back({rule.field, statistics(field, rule.reductions), rule.reductions});
     }
     if (record.fields.empty()) {
         return std::nullopt;
@@ -258,12 +261,20 @@ void ObservationJsonlWriter::run() noexcept {
                     stream << ',';
                 }
                 first = false;
-                stream << '\"' << field.field << "\":{\"minimum\":"
-                       << field.values.minimum << ",\"maximum\":"
-                       << field.values.maximum << ",\"mean\":"
-                       << field.values.mean << ",\"l2\":"
-                       << field.values.l2 << ",\"count\":"
-                       << field.values.count << '}';
+                stream << '\"' << field.field << "\":{\"count\":" << field.values.count;
+                if (field.reductions & reduce_min) {
+                    stream << ",\"minimum\":" << field.values.minimum;
+                }
+                if (field.reductions & reduce_max) {
+                    stream << ",\"maximum\":" << field.values.maximum;
+                }
+                if (field.reductions & reduce_mean) {
+                    stream << ",\"mean\":" << field.values.mean;
+                }
+                if (field.reductions & reduce_l2) {
+                    stream << ",\"l2\":" << field.values.l2;
+                }
+                stream << '}';
             }
             stream << "},\"timing\":{\"model_wait\":"
                    << record->model_wait << ",\"evaluate\":"

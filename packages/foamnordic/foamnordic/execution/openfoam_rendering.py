@@ -114,6 +114,10 @@ def observation_block(longship: Longship, path: Path) -> str:
     values = {
         "FOAMNORDIC_OBSERVATION_PATH": str(path),
         "FOAMNORDIC_OBSERVATION_FIELDS": " ".join(observation.summaries),
+        "FOAMNORDIC_OBSERVATION_REDUCTIONS": " ".join(
+            f"{field} ({' '.join(reductions)});"
+            for field, reductions in observation.summaries.items()
+        ),
         "FOAMNORDIC_OBSERVATION_EVERY": observation.interval,
         "FOAMNORDIC_OBSERVATION_OFFSET": 0,
         "FOAMNORDIC_OBSERVATION_MAX_RECORDS": 64,
@@ -219,12 +223,12 @@ def render_dictionary(
     *,
     momentum_transport: bool = False,
 ) -> tuple[Path, str]:
-    integration = longship.case.integration
-    if native_program is not None and integration is not None:
+    case_template = longship.case.template
+    if native_program is not None and case_template is not None:
         raise ValueError(
             "solver-native field programs require the built-in integration"
         )
-    if integration is None:
+    if case_template is None:
         if updates:
             raise ValueError(
                 "closure updates require a custom OpenFOAM integration template"
@@ -249,12 +253,12 @@ def render_dictionary(
             "PRINT_COEFFICIENTS": "" if momentum_transport else "    printCoeffs     on;\n",
         }
     else:
-        template = integration.source.read_text(encoding="utf-8")
-        destination = integration.destination
+        template = case_template.source.read_text(encoding="utf-8")
+        destination = case_template.destination
         model_configuration = ""
-        custom = dict(integration.variables)
+        custom = dict(case_template.variables)
     if (
-        integration is not None
+        case_template is not None
         and longship.observations
         and "@FOAMNORDIC_OBSERVATION_BLOCK@" not in template
     ):
@@ -267,7 +271,7 @@ def render_dictionary(
         for logical_name, expression in closure.outputs.items()
     )
     if (
-        integration is not None
+        case_template is not None
         and mapped_outputs
         and "@FOAMNORDIC_OUTPUT_KEYS@" not in template
         and "@FOAMNORDIC_MODEL_EXECUTION@" not in template
@@ -280,7 +284,7 @@ def render_dictionary(
         value.patch_name is not None
         for value in (*closure.inputs.values(), *closure.outputs.values())
     )
-    if integration is not None and selected_patches and (
+    if case_template is not None and selected_patches and (
         "@FOAMNORDIC_INPUT_PATCHES@" not in template
         or "@FOAMNORDIC_OUTPUT_PATCHES@" not in template
     ):

@@ -60,7 +60,11 @@ def main(path: str) -> int:
         )
     aggregate = _ready_path(configuration["aggregate_ready"], suffix)
     cleanup_paths = (aggregate, *ready_files, *_socket_paths(programs))
-    capacity_units = configure_model_threads(int(configuration["capacity_units"]))
+    capacity_units = int(configuration["capacity_units"])
+    # Python backends in this process share BLAS and XLA thread settings.
+    library_threads = configure_model_threads(
+        int(configuration.get("library_threads", capacity_units))
+    )
     capacity = _native._ExecutionCapacity(capacity_units)
     threads: list[threading.Thread] = []
     failures: list[BaseException] = []
@@ -75,7 +79,7 @@ def main(path: str) -> int:
     def serve(arguments: list[str]) -> None:
         nonlocal completed
         try:
-            run_program(arguments, capacity, configure_threads=False)
+            run_program(arguments, capacity, library_threads=library_threads)
         # A worker thread must report SystemExit and KeyboardInterrupt as well as
         # ordinary exceptions so that the group can fail together.
         except BaseException as error:  # noqa: BLE001

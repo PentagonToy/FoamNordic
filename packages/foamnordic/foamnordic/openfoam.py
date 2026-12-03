@@ -106,17 +106,14 @@ def setup(*, of_cmd: str | None = None, shell: str = "bash") -> None:
     _DEFAULT_SHELL = shell
 
 
-def _configured_toolchain() -> _Toolchain:
-    return _toolchain(_DEFAULT_OF_CMD, _DEFAULT_SHELL)
-
-
 @dataclass(frozen=True, slots=True)
-class DictionaryTemplate:
+class Template:
     """Custom OpenFOAM dictionary template for a closure integration.
 
     FoamNordic supplies transport and field-contract variables. Application-
-    specific variables allow combustion and other solver plugins to render
-    their own dictionary without changing the Longship launcher.
+    specific variables allow a solver plugin to render its dictionary. Pass
+    the declaration as ``Case(template=...)``. Set ``destination`` to a path
+    relative to the copied case. Template markers have the form ``@NAME@``.
     """
 
     source: PathInput
@@ -139,6 +136,8 @@ class DictionaryTemplate:
         object.__setattr__(self, "variables", MappingProxyType(normalized))
 
     def to_plan(self) -> dict[str, object]:
+        """Return the source, destination, and template variables as a dict."""
+
         return {
             "source": str(self.source),
             "destination": str(self.destination),
@@ -165,12 +164,15 @@ class Case:
     shell: str | None = None
     application: str = "pimpleFoam"
     ranks: int = 1
-    integration: DictionaryTemplate | None = None
+    template: Template | None = None
     _mesh: str | None = dataclass_field(
         default=None, init=False, repr=False, compare=False
     )
     _validate_mesh: bool = dataclass_field(
         default=False, init=False, repr=False, compare=False
+    )
+    _copy_postprocessing: bool = dataclass_field(
+        default=True, init=False, repr=False, compare=False
     )
     _fields: dict[str, Field] = dataclass_field(
         default_factory=dict, init=False, repr=False, compare=False
@@ -181,13 +183,16 @@ class Case:
     _fields_loaded: bool = dataclass_field(
         default=False, init=False, repr=False, compare=False
     )
+    _field_metadata: dict[str, Field] | None = dataclass_field(
+        default=None, init=False, repr=False, compare=False
+    )
     _toolchain: _Toolchain = dataclass_field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         case_dir = path_from(self.case_dir)
         run_dir = path_from(self.run_dir)
-        if case_dir == run_dir:
-            raise ValueError("case_dir and run_dir must be different paths")
+        if run_dir.resolve().is_relative_to(case_dir.resolve()):
+            raise ValueError("run_dir must be outside case_dir")
         object.__setattr__(self, "case_dir", case_dir)
         object.__setattr__(self, "run_dir", run_dir)
         object.__setattr__(
@@ -215,6 +220,16 @@ class Case:
         self._fields.update(fields)
         object.__setattr__(self, "_boundary_names", boundaries)
         object.__setattr__(self, "_fields_loaded", True)
+
+    def _layout_fields(self) -> Mapping[str, Field]:
+        if self._fields_loaded:
+            return self.fields
+        if self._field_metadata is None:
+            fields, _ = read_case_fields(
+                self.initial_directory, self._toolchain, metadata_only=True
+            )
+            object.__setattr__(self, "_field_metadata", fields)
+        return self._field_metadata
 
     @property
     def initial_directory(self) -> Path:
@@ -247,11 +262,15 @@ class Case:
     def field(self, name: str) -> Field:
         """Return one initial field with an informative missing-field error."""
 
+        return self._get_field(name)
+
+    def _get_field(self, name: str, *, layout_only: bool = False) -> Field:
         field_name = require_nonempty(name, "field name")
+        fields = self._layout_fields() if layout_only else self.fields
         try:
-            return self.fields[field_name]
+            return fields[field_name]
         except KeyError:
-            available = ", ".join(self.fields) or "none"
+            available = ", ".join(fields) or "none"
             raise KeyError(
                 f"OpenFOAM field {field_name!r} was not found; available: {available}"
             ) from None
@@ -262,15 +281,18 @@ class Case:
         ranks: int | None = None,
         mesh: str | None = None,
         validate_mesh: bool = False,
-    ) -> "Case":
-        """Declare isolated case preparation performed when Longship launches.
+        copy_postprocessing: bool = True,
+    ) -> None:
+        """Configure in-place preparation of the isolated case at launch.
 
         ``mesh='blockMesh'`` generates a mesh in the copied run case. ``None``
-        requires an existing ``constant/polyMesh``.  The source case is never
-        modified.  Returning ``self`` permits both a separate notebook cell
-        and a compact chained declaration.
+        requires an existing ``constant/polyMesh``. The source case is unchanged.
+        Set ``copy_postprocessing=False`` to omit the source case's root
+        ``postProcessing/`` directory when it contains only prior results.
         """
 
+        if not isinstance(copy_postprocessing, bool):
+            raise TypeError("copy_postprocessing must be a boolean")
         if ranks is not None:
             object.__setattr__(self, "ranks", require_positive(ranks, "ranks"))
         if mesh not in {None, "blockMesh"}:
@@ -279,9 +301,11 @@ class Case:
             raise TypeError("validate_mesh must be a boolean")
         object.__setattr__(self, "_mesh", mesh)
         object.__setattr__(self, "_validate_mesh", validate_mesh)
-        return self
+        object.__setattr__(self, "_copy_postprocessing", copy_postprocessing)
 
     def to_plan(self) -> dict[str, object]:
+        """Return the case settings and pending preparation steps as a dict."""
+
         return {
             "name": self.name,
             "case_dir": str(self.case_dir),
@@ -293,14 +317,15 @@ class Case:
             "initialization": {
                 "mesh": self._mesh,
                 "validate_mesh": self._validate_mesh,
+                **({"copy_postprocessing": False} if not self._copy_postprocessing else {}),
             },
-            "integration": (
-                None if self.integration is None else self.integration.to_plan()
-            ),
+            "template": None if self.template is None else self.template.to_plan(),
         }
 
 
-__all__ = ["Case", "DictionaryTemplate", "Field", "setup"]
+DictionaryTemplate = Template
+
+__all__ = ["Case", "Field", "Template", "setup"]
 
 
 def __dir__() -> list[str]:

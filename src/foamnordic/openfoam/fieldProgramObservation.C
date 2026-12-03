@@ -85,7 +85,10 @@ compilePlan(
             "positive and offset non-negative."
         );
     }
-    foamnordic::adapter::ObservationPlan declaration;
+    using namespace foamnordic::adapter;
+    const dictionary* selections = dict.found("reductions")
+        ? &dict.subDict("reductions") : nullptr;
+    ObservationPlan declaration;
     std::unordered_set<std::string> unique;
     for (const auto& field : fields)
     {
@@ -96,12 +99,45 @@ compilePlan(
                 "FoamNordic observation fields must be non-empty and unique."
             );
         }
+        std::uint32_t reductions = reduce_all;
+        if (selections)
+        {
+            reductions = 0;
+            const auto requested = dictionaryValue<wordList>(*selections, field);
+            for (const word& reduction : requested)
+            {
+                if (reduction == "min")
+                {
+                    reductions |= reduce_min;
+                }
+                else if (reduction == "max")
+                {
+                    reductions |= reduce_max;
+                }
+                else if (reduction == "mean")
+                {
+                    reductions |= reduce_mean;
+                }
+                else if (reduction == "l2")
+                {
+                    reductions |= reduce_l2;
+                }
+                else
+                {
+                    throw std::invalid_argument(
+                        "Unknown FoamNordic observation reduction: "
+                        + std::string(reduction.c_str())
+                    );
+                }
+            }
+        }
         declaration.observe(
             name,
             {
                 static_cast<std::uint64_t>(every),
                 static_cast<std::uint64_t>(offset),
-            }
+            },
+            reductions
         );
     }
     return declaration.compile();

@@ -61,7 +61,7 @@ def write_batch(
     readiness_timeout: float,
     termination_grace: float,
 ) -> Path:
-    scheduler = longship.scheduler
+    scheduler = longship._slurm_scheduler
     assert scheduler is not None
     job_name = "".join(
         character if character.isalnum() or character in "-_" else "-"
@@ -100,7 +100,7 @@ def write_batch(
             * 1024**2
             * tasks_per_node
             * len(longship.field_programs)
-            if host is not None and longship.placement.data_path in {"auto", "shm"}
+            if host is not None and longship.data_path in {"auto", "shm"}
             else 0
         )
         memory_per_node = (

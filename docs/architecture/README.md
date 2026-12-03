@@ -19,7 +19,7 @@ OpenFOAM retains equations, correction order, mesh and boundary conditions. Each
 
 | Component | Responsibility | Does not own |
 | --- | --- | --- |
-| Python API | Workload, field, model, placement and scheduler declarations | Repeated solver execution |
+| Python API | Workload, field, model, transport and scheduler declarations | Repeated solver execution |
 | Longship | Plan compilation, placement, readiness, lifecycle, logs and durable results | Physical equations |
 | OpenFOAM adapter | Current field views, equation hooks, topology generation and atomic commit | Model implementation |
 | Fjord | Bounded numeric transport and exchange identity | Persistent model or field state |

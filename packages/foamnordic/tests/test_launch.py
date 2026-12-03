@@ -54,6 +54,7 @@ def test_multiple_programs_run_in_one_model_host_process(monkeypatch) -> None:
                         ["second", "--ready-file", str(ready_files[1])],
                     ],
                     "capacity_units": 4,
+                    "library_threads": 1,
                     "ready_files": [str(path) for path in ready_files],
                     "aggregate_ready": str(aggregate),
                     "connector_plugins": [str(root / "connector.so")],
@@ -65,8 +66,8 @@ def test_multiple_programs_run_in_one_model_host_process(monkeypatch) -> None:
         seen: list[tuple[int, object, str]] = []
         loaded: list[str] = []
 
-        def serve(arguments, shared_capacity, *, configure_threads) -> int:
-            assert configure_threads is False
+        def serve(arguments, shared_capacity, *, library_threads) -> int:
+            assert library_threads == 1
             ready = Path(arguments[arguments.index("--ready-file") + 1])
             ready.touch()
             seen.append((os.getpid(), shared_capacity, arguments[0]))
@@ -78,7 +79,7 @@ def test_multiple_programs_run_in_one_model_host_process(monkeypatch) -> None:
 
         monkeypatch.setattr(
             "foamnordic.execution.host_group._native._ExecutionCapacity",
-            lambda _units: capacity,
+            lambda units: capacity if units == 4 else None,
         )
         monkeypatch.setattr(
             "foamnordic.execution.host_group.run_program", serve
@@ -136,8 +137,8 @@ def test_grouped_program_failure_cleans_all_local_endpoints(
         release = threading.Event()
         first_ready = threading.Event()
 
-        def serve(arguments, _capacity, *, configure_threads):
-            assert configure_threads is False
+        def serve(arguments, _capacity, *, library_threads):
+            assert library_threads == 1
             ready = Path(arguments[arguments.index("--ready-file") + 1])
             socket = Path(arguments[0].removeprefix("unix://"))
             ready.touch()
@@ -313,7 +314,7 @@ def test_model_project_root_is_inherited_by_resident_processes(monkeypatch) -> N
             outputs={"eddy_viscosity": fno.Tensor.scalar()},
         )
         case = fno.OpenFOAM.Case(case_dir=root / "case", run_dir=root / "runs")
-        closure = fno.Closure(name="nutFjord", artifact=artifact)
+        closure = fno.Closure(name="nutFjord", operator=fno.Operator.model(artifact))
         longship = fno.Longship(case=case, closures=(closure,))
         monkeypatch.setattr(
             os,
@@ -392,7 +393,7 @@ def test_launch_prepares_isolated_case_and_returns_run(mocker) -> None:
         )
         longship = fno.Longship(
             name="launch-test",
-            case=fno.openfoam.Case(
+            case=fno.OpenFOAM.Case(
                 case_dir=source,
                 run_dir=workspace,
                 of_cmd=(f"export FOAMNORDIC_SOLVER_ONLY=1; export PATH={tools}:$PATH"),
@@ -400,7 +401,7 @@ def test_launch_prepares_isolated_case_and_returns_run(mocker) -> None:
             closures=(
                 fno.Closure(
                     name="nutFjord",
-                    artifact=artifact,
+                    operator=fno.Operator.model(artifact),
                 ),
             ),
         )
@@ -456,7 +457,10 @@ def test_launch_prepares_isolated_case_and_returns_run(mocker) -> None:
 @pytest.mark.skipif(
     not runtime_available(), reason="binary wheel runtime is not installed"
 )
-def test_solver_only_launch_preserves_turbulence_dictionary() -> None:
+@pytest.mark.parametrize("explicit_scheduler", [False, True])
+def test_solver_only_launch_preserves_turbulence_dictionary(
+    explicit_scheduler: bool,
+) -> None:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         source = root / "source"
@@ -476,9 +480,19 @@ def test_solver_only_launch_preserves_turbulence_dictionary() -> None:
         write_mesh(source)
         _write_executable(tools / "foamDictionary", "#!/bin/sh\nexit 0\n")
         _write_executable(tools / "pimpleFoam", "#!/bin/sh\nexit 0\n")
+        scheduler = (
+            fno.Scheduler(
+                type="local",
+                time="00:05:00",
+                openfoam=fno.Scheduler.OpenFOAM(nodes=2, ntasks=4),
+            )
+            if explicit_scheduler
+            else None
+        )
         run = fno.Longship(
             name="baseline",
-            case=fno.openfoam.Case(
+            scheduler=scheduler,
+            case=fno.OpenFOAM.Case(
                 case_dir=source,
                 run_dir=root / "workspace",
                 of_cmd=f"export PATH={tools}:$PATH",

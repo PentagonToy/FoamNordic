@@ -31,7 +31,10 @@ Description
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Foam
@@ -62,9 +65,11 @@ class ClosureHook final
 {
     std::vector<ClosureInput> inputs_;
     std::vector<ClosureOutput> outputs_;
+    std::vector<std::vector<scalar>> candidateStorage_;
     FieldProgramSession session_;
     std::unique_ptr<FieldProgramObservation> observation_;
     word program_;
+    bool active_{false};
     [[nodiscard]] static std::vector<ClosureInput>
     readInputs(const dictionary& dict);
     [[nodiscard]] static std::vector<ClosureOutput>
@@ -77,7 +82,26 @@ class ClosureHook final
 public:
     using InputBinder = std::function<void(operations::OperationFrame&)>;
 
+    struct OutputTarget final
+    {
+        foamnordic::fjord::MutableTensorView view;
+        std::function<void()> correctBoundary;
+    };
+
+    using Candidates = std::unordered_map<std::string, std::span<scalar>>;
+    struct Bindings final
+    {
+        std::function<std::optional<foamnordic::fjord::TensorView>(
+            const ClosureInput&
+        )> input;
+        std::function<std::optional<OutputTarget>(const ClosureOutput&)> output;
+        std::function<void(const Candidates&)> check;
+    };
+
     explicit ClosureHook(const dictionary& dict);
+    ClosureHook(const dictionary& dict, const word& name);
+    [[nodiscard]] bool hasInput(const std::string& port) const;
+    [[nodiscard]] bool hasOutput(const std::string& port) const;
 
     //- Shut down the field programme
     ~ClosureHook() noexcept;
@@ -88,6 +112,13 @@ public:
     [[nodiscard]] std::uint64_t invoke(const fvMesh& mesh, const Time& time);
     [[nodiscard]] std::uint64_t
     invoke(const fvMesh& mesh, const Time& time, const InputBinder& bindInputs);
+
+    [[nodiscard]] std::uint64_t invokeBound(
+        const fvMesh& mesh,
+        const Time& time,
+        const Bindings& bindings,
+        const InputBinder& bindInputs = {}
+    );
 
     void shutdown();
 };

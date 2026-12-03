@@ -128,8 +128,8 @@ class Result:
         style: str = "compact",
         *,
         display: bool = True,
-    ) -> RunSummary:
-        """Return and optionally display a compact terminal summary."""
+    ) -> RunSummary | None:
+        """Display a terminal summary, or return its data with display=False."""
 
         normalized = _summary_style(style)
         details = _query_slurm(self.job_id) if self.job_id is not None else {}
@@ -150,6 +150,7 @@ class Result:
         )
         if display:
             summary.display()
+            return None
         return summary
 
 
@@ -172,6 +173,8 @@ class RunSummary:
     plan_digest: str | None = None
 
     def display(self) -> None:
+        """Render this summary using its selected display style."""
+
         import hedgehogs as hdg
 
         if self.style == "expanded":
@@ -348,7 +351,12 @@ class _OpenFOAMProgress:
 
 
 class Run:
-    """A non-blocking native Longship process with one terminal stop operation."""
+    """A running workload returned by ``Longship.launch()``.
+
+    Check ``status`` or ``summary()``, read records with ``observe()`` and call
+    ``stop()`` to collect the terminal result. Use ``stop(force=True)`` to
+    request cancellation or ``detach()`` to release Python ownership.
+    """
 
     def __init__(
         self,
@@ -500,14 +508,13 @@ class Run:
             path.unlink(missing_ok=True)
         return result
 
-    def detach(self) -> Run:
+    def detach(self) -> None:
         """Allow this workload to outlive an orderly Python kernel shutdown."""
 
         with self._lock:
             self._detached = True
             self._release_owner("detach\n")
         _ACTIVE_RUNS.discard(self)
-        return self
 
     def _release_owner(self, message: str | None = None) -> None:
         descriptor = self._owner_descriptor
@@ -592,8 +599,8 @@ class Run:
         style: str = "compact",
         *,
         display: bool = True,
-    ) -> RunSummary:
-        """Return and optionally display current local or Slurm metadata."""
+    ) -> RunSummary | None:
+        """Display current run metadata, or return its data with display=False."""
 
         normalized = _summary_style(style)
         job_id = self._read_job_id()
@@ -623,6 +630,7 @@ class Run:
         )
         if display:
             summary.display()
+            return None
         return summary
 
     def _read_job_id(self) -> str | None:
