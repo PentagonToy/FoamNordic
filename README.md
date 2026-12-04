@@ -5,6 +5,8 @@
 
 # FoamNordic
 
+**FOAM Native Orchestration Runtime for Distributed Inference Coupling**
+
 Run an OpenFOAM case, inspect its fields, or couple a model to the solver from Python. Start with a baseline case and use the same `Longship` interface when you add a field transform or an equation closure.
 
 [Documentation](https://pentagontoy.github.io/FoamNordic/foamnordic/) · [Installation](docs/installation.md) · [Python API](docs/api/README.md) · [Tutorials](tutorials/README.md)
